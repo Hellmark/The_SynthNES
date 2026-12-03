@@ -1,0 +1,61 @@
+# The_SynthNES — project context
+
+A hardware synth module that emulates the NES 2A03 sound chip. Raspberry Pi Pico 2 W + GY-PCM5102 I2S DAC board,
+MIDI in over a 3.5 mm TRS jack, three off-board knobs. Planned: BLE MIDI using the Pico 2 W radio.
+
+## Layout of this repo
+- `firmware/The_SynthNES/The_SynthNES.ino` — Arduino sketch (earlephilhower Arduino-Pico core, board "Raspberry Pi Pico 2W", 150 MHz).
+- `hardware/kicad/` — KiCad 7 project (opens in 7/8/9): schematic, PCB, project symbol + footprint libs, BOM, schematic PDF.
+- `hardware/gerbers/` — fab outputs for rev 2 (JLCPCB/PCBWay ready).
+- `hardware/generator/` — Python that GENERATES the schematic and PCB. `design.py` is the single source of truth
+  (parts, nets, placement). Edit it, then regenerate; don't hand-edit the generated files unless you stop using the generator.
+- `tools/host_sim/` — compiles the sketch on a PC with stubbed Arduino/I2S/serial, feeds scripted MIDI, writes `out.wav`.
+
+## Firmware
+- Core 0: MIDI parser (jack and USB) + optional knob reading. Core 1: audio only (48 kHz, 16-bit, I2S blocking writes).
+- APU emulation: 2 pulse (4 duties, 4-bit vol, hardware envelope at 240 Hz), triangle (32-step, no volume), noise
+  (15-bit LFSR, 16 NTSC periods, long/short mode). Real 11-bit timer quantization, NES nonlinear mixer tables,
+  output filters HP 90 Hz, HP 440 Hz, LP 14 kHz. APU stepped per APU cycle and box-averaged per sample (anti-aliasing).
+- MIDI map: ch1 = both pulses (DUO_MODE 1, 2-voice) or ch1/ch2 = pulse 1/2 (DUO_MODE 0); ch3 = triangle; ch4 = noise
+  (notes 36-51 long mode, 52-67 short mode, higher note = faster). CC1/CC77 vib depth, CC70 duty, CC75 decay
+  (top = sustain), CC76 vib rate, CC120/123 all off, pitch bend ±2.
+- USB MIDI: built-in Arduino-Pico `MIDIUSB` library, device name "The_SynthNES". Jack and USB each have their own parser.
+- `USE_KNOBS` (default 0): CC only, J3 can stay empty. `SPEED_TEST` (default 0): plays all four voices and prints core 1 load
+  over USB serial once per second. Both can be set with `--build-property compiler.cpp.extra_flags=-DSPEED_TEST=1`.
+- Knobs (via J3, only when `USE_KNOBS` is 1): GP26 duty, GP27 decay, GP28 vibrato rate. Smoothed; a knob only overrides MIDI CC once moved ("last moved wins").
+- Rev 2 pins: I2S BCK GP20, LCK GP21 (must be BCK+1), DIN GP22. MIDI RX GP19 via `SerialPIO` (receive-only),
+  because GP19 isn't a hardware UART RX pin. These pins were chosen to keep all traces out of the antenna zone.
+- Compiles for the Pico 2 W with Arduino-Pico 6.4.0 (2026-12-02), but has not run on real hardware yet.
+  Build: `arduino-cli compile --fqbn rp2040:rp2040:rpipico2w:freq=150 firmware/The_SynthNES`.
+
+## Hardware (rev 2, 50 x 70 mm, 2 layer, all through-hole)
+- Pico in 2x20 female headers along the top, USB at the RIGHT board edge. Antenna end inboard at x≈18.5 mm.
+- Antenna clear zone: x 0–28.8, y 0–26 mm (KEEPOUT in design.py) — no pour, tracks or vias. Pico GND pins 18 and 23
+  are inside it and deliberately left unconnected (the module joins all GND pins).
+- GY-PCM5102 (31.9 x 16.9 mm) stacked on a 1x6 socket along the bottom edge, header at left (x 38.9), its own audio
+  jack exits the bottom long edge at the right end. Header order top→bottom: SCK BCK DIN LCK GND VIN.
+  SCK→GND (internal PLL). VIN←VSYS. Board jumpers: FLT=L DEMP=L XSMT=H FMT=L.
+- MIDI in: TRS Type A (Ring = source/DIN pin 4, Tip = sink/DIN pin 5, sleeve unconnected per MIDI spec).
+  Ring → 220 Ω → H11L1 pin 1; Tip → H11L1 pin 2; 1N4148 reverse across the LED; H11L1 out (pin 4) → GP19 with 1k pull-up to 3V3;
+  100 nF at H11L1 VCC.
+- Jack J1 is the user's Amazon PJ-307-style 5-pin jack; custom footprint `synth:Jack_3.5mm_PJ-307_5pin` built from the
+  user's measurements: S at front centre (1 mm behind body front), T/R 5 mm behind at ±5 mm, switches 10 mm behind at ±2.5 mm,
+  drill 1.7 mm. ASSUMPTION: Tip is the right-hand pin (viewed from top, opening toward you). UNVERIFIED — user must confirm,
+  and also check for locating pegs on the underside.
+- J3 1x5 header: DUTY, DECAY, VIB, 3V3, GND → three 10k linear panel pots.
+- Three M3 NPTH holes (H1 is in the antenna zone: nylon screw).
+- Verification so far: KiCad DRC = 0 errors / 0 unconnected (remaining items are silkscreen warnings and "library not in
+  global table" warnings from the generating machine). Schematic netlist == PCB nets (checked by script).
+  KiCad 7 CLI has no ERC; run ERC in the KiCad GUI.
+
+## Generator notes
+- Needs KiCad 7 Python (`pcbnew`) and numpy. Run from `hardware/generator/`: `python3 make_pcb.py && python3 fill.py ../kicad/The_SynthNES.kicad_pcb && python3 make_sch.py`.
+- make_pcb.py has a small built-in grid router (0.25 mm grid, 2 layers, A*, vias), then GND pours on both layers + stitching vias.
+  Zone fill must run in a separate process (`fill.py`), since filling a freshly built board segfaults in KiCad 7.
+- Tracks: 0.3 mm signal, 0.5 mm power/GND, clearance 0.2 mm.
+
+## Open items / next steps
+1. User confirms jack Tip side + any pegs → adjust footprint if needed.
+2. Run the `SPEED_TEST` build on a bare Pico 2 W (check that core 1 keeps up with the audio), then test on a breadboard.
+3. Add BLE MIDI (Pico 2 W, BTstack) alongside TRS and USB MIDI, with its own MidiParser.
+4. Optional: DMC channel, sweep unit, arpeggios.
