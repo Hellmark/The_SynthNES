@@ -1,5 +1,8 @@
 #include "Arduino.h"
 #include "I2S.h"
+#include "MIDIUSB.h"
+#include "USB.h"
+std::deque<uint8_t> fakeUsbMidi; FakeMidiUSB MidiUSB; FakeUSB USB;
 std::deque<uint8_t> fakeMidi; uint32_t fakeMs=0; FakeSerial Serial1; std::vector<int16_t> outBuf;
 #include "../../firmware/nes_synth/nes_synth.ino"
 #include <cstdio>

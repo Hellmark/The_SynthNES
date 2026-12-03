@@ -12,14 +12,17 @@ MIDI in over a 3.5 mm TRS jack, three off-board knobs. Planned: BLE MIDI using t
 - `tools/host_sim/` — compiles the sketch on a PC with stubbed Arduino/I2S/serial, feeds scripted MIDI, writes `out.wav`.
 
 ## Firmware
-- Core 0: MIDI parser + knob reading. Core 1: audio only (48 kHz, 16-bit, I2S blocking writes).
+- Core 0: MIDI parser (jack and USB) + optional knob reading. Core 1: audio only (48 kHz, 16-bit, I2S blocking writes).
 - APU emulation: 2 pulse (4 duties, 4-bit vol, hardware envelope at 240 Hz), triangle (32-step, no volume), noise
   (15-bit LFSR, 16 NTSC periods, long/short mode). Real 11-bit timer quantization, NES nonlinear mixer tables,
   output filters HP 90 Hz, HP 440 Hz, LP 14 kHz. APU stepped per APU cycle and box-averaged per sample (anti-aliasing).
 - MIDI map: ch1 = both pulses (DUO_MODE 1, 2-voice) or ch1/ch2 = pulse 1/2 (DUO_MODE 0); ch3 = triangle; ch4 = noise
   (notes 36-51 long mode, 52-67 short mode, higher note = faster). CC1/CC77 vib depth, CC70 duty, CC75 decay
   (top = sustain), CC76 vib rate, CC120/123 all off, pitch bend ±2.
-- Knobs (via J3): GP26 duty, GP27 decay, GP28 vibrato rate. Smoothed; a knob only overrides MIDI CC once moved ("last moved wins").
+- USB MIDI: built-in Arduino-Pico `MIDIUSB` library, device name "The_SynthNES". Jack and USB each have their own parser.
+- `USE_KNOBS` (default 0): CC only, J3 can stay empty. `SPEED_TEST` (default 0): plays all four voices and prints core 1 load
+  over USB serial once per second. Both can be set with `--build-property compiler.cpp.extra_flags=-DSPEED_TEST=1`.
+- Knobs (via J3, only when `USE_KNOBS` is 1): GP26 duty, GP27 decay, GP28 vibrato rate. Smoothed; a knob only overrides MIDI CC once moved ("last moved wins").
 - Rev 2 pins: I2S BCK GP20, LCK GP21 (must be BCK+1), DIN GP22. MIDI RX GP19 via `SerialPIO` (receive-only),
   because GP19 isn't a hardware UART RX pin. These pins were chosen to keep all traces out of the antenna zone.
 - Compiles for the Pico 2 W with Arduino-Pico 6.4.0 (2026-12-02), but has not run on real hardware yet.
@@ -53,6 +56,6 @@ MIDI in over a 3.5 mm TRS jack, three off-board knobs. Planned: BLE MIDI using t
 
 ## Open items / next steps
 1. User confirms jack Tip side + any pegs → adjust footprint if needed.
-2. Flash the firmware and test it on a breadboard (check that core 1 keeps up with the audio).
-3. Add BLE MIDI (Pico 2 W, BTstack) alongside TRS MIDI, feeding the same midiByte()/handlers.
+2. Run the `SPEED_TEST` build on a bare Pico 2 W (check that core 1 keeps up with the audio), then test on a breadboard.
+3. Add BLE MIDI (Pico 2 W, BTstack) alongside TRS and USB MIDI, with its own MidiParser.
 4. Optional: DMC channel, sweep unit, arpeggios.

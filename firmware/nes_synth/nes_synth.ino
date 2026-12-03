@@ -12,8 +12,9 @@
     PCM5102A:  BCK -> GP20, LCK -> GP21, DIN -> GP22, SCK -> GND, VIN -> VSYS   (PCB rev 2)
     MIDI in:   H11L1 output -> GP19 (PIO UART receive), 1k pull-up to 3V3
     Pins were chosen to keep every trace away from the Pico 2 W antenna (BLE MIDI ready).
+    USB:       also a USB MIDI device ("The_SynthNES"); works alongside the MIDI jack
     Knobs:     GP26 = Duty (pulses), GP27 = Envelope decay (pulses + noise),
-               GP28 = Vibrato rate (pulses + triangle)
+               GP28 = Vibrato rate (pulses + triangle). Only read when USE_KNOBS is 1.
 
   MIDI channels:
     DUO_MODE 1 : ch 1 -> both pulses (2-note poly)      DUO_MODE 0 : ch 1 -> Pulse 1, ch 2 -> Pulse 2
@@ -25,15 +26,23 @@
     CC76 vibrato rate          CC120 / CC123 all notes off   Pitch bend +/-2 semitones
 
   Board settings: Tools > Board > "Raspberry Pi Pico 2W", CPU speed 150 MHz.
-  Core 0 handles MIDI and knobs; core 1 does nothing but render audio.
+  Core 0 handles MIDI (and knobs); core 1 does nothing but render audio.
 */
 
 #include <Arduino.h>
 #include <I2S.h>
+#include <MIDIUSB.h>
+#include <USB.h>
 #include <math.h>
 
 // ----------------------------------------------------------------- config
 #define DUO_MODE        1
+#ifndef USE_KNOBS
+#define USE_KNOBS       0       // 0 = MIDI CC only (leave the knob pins unconnected), 1 = read the three pots
+#endif
+#ifndef SPEED_TEST
+#define SPEED_TEST      0       // 1 = play all voices and report how busy core 1 is over USB serial
+#endif
 #define SAMPLE_RATE     48000
 #define PIN_BCK         20      // LCK is automatically BCK + 1 = GP21
 #define PIN_DIN         22
@@ -178,6 +187,13 @@ static inline uint8_t envVolume(bool active, const Envelope &e, uint8_t velLevel
 
 static inline uint8_t velTo4bit(uint8_t vel) { return (uint8_t)((vel * 15 + 126) / 127); }
 
+#if SPEED_TEST
+// core 1 fills these in once per second of audio, then bumps stReport
+volatile uint32_t stAvg, stMax, stOver, stReport;   // cycles per sample (average, worst), samples over budget
+volatile uint32_t stUnderruns;                      // times the audio buffer ran dry, since power-on
+#endif
+volatile uint32_t midiMessages = 0;
+
 // ================================================================ core 1: audio
 void setup1() {
   for (int i = 0; i < 31; i++)
@@ -236,7 +252,7 @@ static void pollNoteEvents() {
   if (!ctl[V_NOISE].gate) noise.active = false;
 }
 
-void loop1() {
+static int16_t renderSample() {
   static float    cycleAcc = 0.0f;
   static int      qfCounter = 0;
   static int      qfIndex = 0;
@@ -320,7 +336,32 @@ void loop1() {
   float s = lpY * OUTPUT_GAIN * 32767.0f;
   if (s > 32767.0f) s = 32767.0f;
   if (s < -32768.0f) s = -32768.0f;
-  i2s.write16((int16_t)s, (int16_t)s);   // blocks until the DMA buffer has room
+  return (int16_t)s;
+}
+
+void loop1() {
+#if SPEED_TEST
+  static uint32_t n = 0, worst = 0, over = 0;
+  static uint64_t total = 0;
+  uint32_t start = rp2040.getCycleCount();
+  int16_t s = renderSample();
+  uint32_t used = rp2040.getCycleCount() - start;
+  total += used;
+  if (used > worst) worst = used;
+  if (used > (uint32_t)(F_CPU / SAMPLE_RATE)) over++;
+  if (++n >= SAMPLE_RATE) {
+    stAvg = (uint32_t)(total / n); stMax = worst; stOver = over;
+    __sync_synchronize();
+    stReport = stReport + 1;
+    n = 0; worst = 0; over = 0; total = 0;
+  }
+#else
+  int16_t s = renderSample();
+#endif
+  i2s.write16(s, s);   // blocks until the DMA buffer has room
+#if SPEED_TEST
+  if (i2s.getUnderflow()) stUnderruns = stUnderruns + 1;
+#endif
 }
 
 // ======================================================= core 0: MIDI + knobs
@@ -405,9 +446,15 @@ static void pitchBend(uint8_t ch, uint8_t lsb, uint8_t msb) {
   setBend(t, raw * (2.0f / 8192.0f));
 }
 
-// ---- MIDI byte parser (running status, ignores realtime + sysex)
-static void midiByte(uint8_t b) {
-  static uint8_t status = 0, data[2], count = 0;
+// ---- MIDI byte parser (running status, ignores realtime + sysex), one per input so the
+//      jack and USB can't mix up each other's half-received messages
+struct MidiParser {
+  uint8_t status = 0, data[2] = {0, 0}, count = 0;
+  void byte(uint8_t b);
+};
+MidiParser jackParser, usbParser;
+
+void MidiParser::byte(uint8_t b) {
   if (b >= 0xF8) return;                         // realtime: clock, start, stop...
   if (b >= 0xF0) { status = 0; return; }         // sysex / system common
   if (b & 0x80) { status = b; count = 0; return; }
@@ -418,6 +465,7 @@ static void midiByte(uint8_t b) {
   uint8_t needed = (type == 0xC0 || type == 0xD0) ? 1 : 2;
   if (count < needed) return;
   count = 0;
+  midiMessages = midiMessages + 1;
 
   switch (type) {
     case 0x90: if (data[1]) noteOn(ch, data[0], data[1]); else noteOff(ch, data[0]); break;
@@ -427,6 +475,7 @@ static void midiByte(uint8_t b) {
   }
 }
 
+#if USE_KNOBS
 // ---- knobs: smoothed, and only take over from MIDI CC when actually moved
 struct Knob {
   uint8_t pin;
@@ -455,6 +504,32 @@ static void readKnobs() {
     }
   }
 }
+#endif
+
+#if SPEED_TEST
+// hardest case: every voice at a high pitch, vibrato on, so no MIDI is needed
+static void speedTestStart() {
+  for (int v = 0; v < NUM_VOICES; v++) {
+    ctl[v].decay = DECAY_SUSTAIN; ctl[v].vibDepth = 1.0f; ctl[v].vibRate = 12.0f;
+  }
+  voiceOn(V_PULSE1, 110, 127);
+  voiceOn(V_PULSE2, 115, 127);
+  voiceOn(V_TRI, 100, 127);
+  voiceOn(V_NOISE, 51, 127);
+}
+
+static void speedTestReport() {
+  static uint32_t seen = 0;
+  uint32_t report = stReport;
+  if (report == seen) return;
+  seen = report;
+  __sync_synchronize();
+  const uint32_t budget = F_CPU / SAMPLE_RATE;
+  Serial.printf("core 1 busy: average %lu%%, worst sample %lu%%, samples over budget %lu, buffer ran dry %lu times, MIDI messages %lu\n",
+                (unsigned long)(stAvg * 100 / budget), (unsigned long)(stMax * 100 / budget), (unsigned long)stOver,
+                (unsigned long)stUnderruns, (unsigned long)midiMessages);
+}
+#endif
 
 void setup() {
   for (int v = 0; v < NUM_VOICES; v++) {
@@ -462,21 +537,39 @@ void setup() {
     ctl[v].duty = 2; ctl[v].decay = 8; ctl[v].vibDepth = 0; ctl[v].vibRate = 5;
   }
 
+#if USE_KNOBS
   analogReadResolution(12);
   for (int i = 0; i < 3; i++) {
     knobs[i].smooth = analogRead(knobs[i].pin);   // start from the real position
   }
+#endif
 
   midiIn.begin(31250);
+  USB.setProduct("The_SynthNES");
+  MidiUSB.setName("The_SynthNES");
+  MidiUSB.begin();
+
+#if SPEED_TEST
+  Serial.begin(115200);
+  speedTestStart();
+#endif
 }
 
 void loop() {
-  while (midiIn.available()) midiByte((uint8_t)midiIn.read());
+  while (midiIn.available()) jackParser.byte((uint8_t)midiIn.read());
+  int b;
+  while ((b = MidiUSB.read()) >= 0) usbParser.byte((uint8_t)b);
 
+#if SPEED_TEST
+  speedTestReport();
+#endif
+
+#if USE_KNOBS
   static uint32_t lastKnobMs = 0;
   uint32_t now = millis();
   if (now - lastKnobMs >= 5) {
     lastKnobMs = now;
     readKnobs();
   }
+#endif
 }
