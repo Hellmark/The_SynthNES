@@ -1,0 +1,7 @@
+*.bak
+*-backups/
+fp-info-cache
+*.kicad_prl
+_autosave-*
+out.wav
+tools/host_sim/sim

@@ -1,0 +1,4 @@
+(fp_lib_table
+  (version 7)
+  (lib (name "synth")(type "KiCad")(uri "${KIPRJMOD}/synth.pretty")(options "")(descr "Synth project footprints"))
+)
