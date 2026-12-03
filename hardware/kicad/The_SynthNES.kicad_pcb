@@ -754,7 +754,7 @@
     (stroke (width 0.1) (type default)) (layer "Edge.Cuts") (tstamp 3d1c9466-153e-4a5a-a463-bb578a5d4e71))
   (gr_line (start 170 150) (end 100 150)
     (stroke (width 0.1) (type default)) (layer "Edge.Cuts") (tstamp 7f9961db-6375-42ff-a585-b1c21eb7781f))
-  (gr_text "NES SYNTH v2" (at 152 148) (layer "B.SilkS") (tstamp fcc40314-19fc-41e9-9e3e-6fe0193829ee)
+  (gr_text "The_SynthNES v2" (at 152 148) (layer "B.SilkS") (tstamp fcc40314-19fc-41e9-9e3e-6fe0193829ee)
     (effects (font (size 1 1) (thickness 0.15)) (justify mirror))
   )
   (gr_text "DUTY DECAY VIB 3V3 GND" (at 150.8 130.199999) (layer "F.SilkS") (tstamp 660daba0-3819-472f-9875-7f051a4d68c1)

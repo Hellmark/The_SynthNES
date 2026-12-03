@@ -291,7 +291,7 @@ for h in ('H1', 'H2', 'H3'): fps[h].Reference().SetVisible(False)
 for r, n in (('U2', '5'), ('J2', '1')):          # isolated by neighbours: give these GND pads a solid pour joint
     for p in fps[r].Pads():
         if p.GetNumber() == n: p.SetZoneConnection(pcbnew.ZONE_CONNECTION_FULL)
-silk('NES SYNTH v2', 52.0, 48.0, 1.0, pcbnew.B_SilkS)
+silk('The_SynthNES v2', 52.0, 48.0, 1.0, pcbnew.B_SilkS)
 
-pcbnew.SaveBoard('../kicad/synth.kicad_pcb', board)
+pcbnew.SaveBoard('../kicad/The_SynthNES.kicad_pcb', board)
 print('failed:', failed)

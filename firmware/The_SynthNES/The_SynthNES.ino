@@ -1,5 +1,5 @@
 /*
-  NES Synth — Raspberry Pi Pico 2 W (Arduino-Pico core)
+  The_SynthNES — Raspberry Pi Pico 2 W (Arduino-Pico core)
   ---------------------------------------------------------------------------
   Emulates four channels of the NES 2A03 APU:
     Pulse 1 & 2 : 4 duty cycles, 4-bit volume + hardware envelope

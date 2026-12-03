@@ -4,7 +4,7 @@
 #include "USB.h"
 std::deque<uint8_t> fakeUsbMidi; FakeMidiUSB MidiUSB; FakeUSB USB;
 std::deque<uint8_t> fakeMidi; uint32_t fakeMs=0; FakeSerial Serial1; std::vector<int16_t> outBuf;
-#include "../../firmware/nes_synth/nes_synth.ino"
+#include "../../firmware/The_SynthNES/The_SynthNES.ino"
 #include <cstdio>
 int main(){
  setup(); setup1();

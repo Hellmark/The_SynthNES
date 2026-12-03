@@ -1,10 +1,10 @@
-# NES Synth — project context
+# The_SynthNES — project context
 
 A hardware synth module that emulates the NES 2A03 sound chip. Raspberry Pi Pico 2 W + GY-PCM5102 I2S DAC board,
 MIDI in over a 3.5 mm TRS jack, three off-board knobs. Planned: BLE MIDI using the Pico 2 W radio.
 
 ## Layout of this repo
-- `firmware/nes_synth/nes_synth.ino` — Arduino sketch (earlephilhower Arduino-Pico core, board "Raspberry Pi Pico 2W", 150 MHz).
+- `firmware/The_SynthNES/The_SynthNES.ino` — Arduino sketch (earlephilhower Arduino-Pico core, board "Raspberry Pi Pico 2W", 150 MHz).
 - `hardware/kicad/` — KiCad 7 project (opens in 7/8/9): schematic, PCB, project symbol + footprint libs, BOM, schematic PDF.
 - `hardware/gerbers/` — fab outputs for rev 2 (JLCPCB/PCBWay ready).
 - `hardware/generator/` — Python that GENERATES the schematic and PCB. `design.py` is the single source of truth
@@ -26,7 +26,7 @@ MIDI in over a 3.5 mm TRS jack, three off-board knobs. Planned: BLE MIDI using t
 - Rev 2 pins: I2S BCK GP20, LCK GP21 (must be BCK+1), DIN GP22. MIDI RX GP19 via `SerialPIO` (receive-only),
   because GP19 isn't a hardware UART RX pin. These pins were chosen to keep all traces out of the antenna zone.
 - Compiles for the Pico 2 W with Arduino-Pico 6.4.0 (2026-12-02), but has not run on real hardware yet.
-  Build: `arduino-cli compile --fqbn rp2040:rp2040:rpipico2w:freq=150 firmware/nes_synth`.
+  Build: `arduino-cli compile --fqbn rp2040:rp2040:rpipico2w:freq=150 firmware/The_SynthNES`.
 
 ## Hardware (rev 2, 50 x 70 mm, 2 layer, all through-hole)
 - Pico in 2x20 female headers along the top, USB at the RIGHT board edge. Antenna end inboard at x≈18.5 mm.
@@ -49,7 +49,7 @@ MIDI in over a 3.5 mm TRS jack, three off-board knobs. Planned: BLE MIDI using t
   KiCad 7 CLI has no ERC; run ERC in the KiCad GUI.
 
 ## Generator notes
-- Needs KiCad 7 Python (`pcbnew`) and numpy. Run from `hardware/generator/`: `python3 make_pcb.py && python3 fill.py ../kicad/synth.kicad_pcb && python3 make_sch.py`.
+- Needs KiCad 7 Python (`pcbnew`) and numpy. Run from `hardware/generator/`: `python3 make_pcb.py && python3 fill.py ../kicad/The_SynthNES.kicad_pcb && python3 make_sch.py`.
 - make_pcb.py has a small built-in grid router (0.25 mm grid, 2 layers, A*, vias), then GND pours on both layers + stitching vias.
   Zone fill must run in a separate process (`fill.py`), since filling a freshly built board segfaults in KiCad 7.
 - Tracks: 0.3 mm signal, 0.5 mm power/GND, clearance 0.2 mm.

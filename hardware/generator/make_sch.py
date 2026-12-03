@@ -79,7 +79,7 @@ def add_symbol(lib_id, ref, value, fp, x, y, pinnums, rot=0, valpos=None):
     pin_s_ = ' '.join(f'(pin "{n}" (uuid {U()}))' for n in pinnums)
     out.append(f'(symbol (lib_id "{lib_id}") (at {x:.2f} {y:.2f} {rot}) (unit 1) (in_bom yes) (on_board yes) (dnp no)'
                f' (uuid {U()}) {" ".join(props)} {pin_s_}'
-               f' (instances (project "synth" (path "/{ROOT}" (reference "{ref}") (unit 1)))))')
+               f' (instances (project "The_SynthNES" (path "/{ROOT}" (reference "{ref}") (unit 1)))))')
 
 ROT = {'GND': {(1, 0): 90, (-1, 0): 270, (0, -1): 180, (0, 1): 0},
        '+3V3': {(1, 0): 270, (-1, 0): 90, (0, -1): 0, (0, 1): 180}}
@@ -148,10 +148,10 @@ for lib_id, sym in used.items():
     s = list(sym); s[1] = f'"{lib_id}"'
     libs.append(dump(s))
 doc = (f'(kicad_sch (version 20230121) (generator eeschema) (uuid {ROOT}) (paper "A4")\n'
-       f'  (title_block (title "NES Synth - Pico 2 W + PCM5102A + MIDI") (date "2026-12-02") (rev "2")'
+       f'  (title_block (title "The_SynthNES - Pico 2 W + PCM5102A + MIDI") (date "2026-12-02") (rev "2")'
        f' (comment 1 "50 x 70 mm, 2 layer, all through-hole, knobs off-board"))\n'
        f'  (lib_symbols\n    ' + '\n    '.join(libs) + '\n  )\n  '
        + '\n  '.join(out) +
        f'\n  (sheet_instances (path "/" (page "1")))\n)\n')
-open('../kicad/synth.kicad_sch', 'w').write(doc)
+open('../kicad/The_SynthNES.kicad_sch', 'w').write(doc)
 print('symbols placed:', sum(1 for o in out if o.startswith('(symbol')))
