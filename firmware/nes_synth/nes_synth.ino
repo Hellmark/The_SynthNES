@@ -117,7 +117,7 @@ struct Noise {
   bool     active = false;
   bool     shortMode = false;
   uint8_t  velLevel = 15;
-  uint16_t period = 0;          // in APU cycles
+  uint16_t period = 0;          // timer reload value, in APU cycles
   uint16_t timer = 0;
   uint16_t lfsr = 1;
   Envelope env;
@@ -131,7 +131,7 @@ float pulseMixTable[31];        // NES nonlinear mixer, indexed by pulse1 + puls
 float tndMixTable[16][16];      // [triangle][noise], DMC = 0
 
 I2S i2s(OUTPUT);
-SerialPIO midiIn(SerialPIO::NOPIN, PIN_MIDI_RX);   // receive-only PIO UART
+SerialPIO midiIn(NOPIN, PIN_MIDI_RX);   // receive-only PIO UART
 
 // ====================================================================== helpers
 // divider = 16 for pulse, 32 for triangle
@@ -228,7 +228,7 @@ static void pollNoteEvents() {
     __sync_synchronize();
     uint8_t slot = (uint8_t)((ctl[V_NOISE].note + 28) % 32);  // note 36 -> slot 0, wraps every 32
     noise.shortMode = slot >= 16;
-    noise.period = NOISE_PERIODS[15 - (slot & 15)] / 2;                  // higher note = faster
+    noise.period = NOISE_PERIODS[15 - (slot & 15)] / 2 - 1;              // higher note = faster; timer counts period + 1
     noise.velLevel = velTo4bit(ctl[V_NOISE].velocity);
     noise.active = true;
     noise.env.start = true;
@@ -351,8 +351,6 @@ static void voiceOn(int v, uint8_t note, uint8_t vel) {
 
 static void voiceOff(int v) { ctl[v].gate = false; }
 
-static void allNotesOff() { for (int v = 0; v < NUM_VOICES; v++) voiceOff(v); }
-
 // which voice (or group) a MIDI channel controls
 static int targetVoice(uint8_t ch) {
   switch (ch) {
@@ -396,7 +394,7 @@ static void controlChange(uint8_t ch, uint8_t cc, uint8_t val) {
     case 70: setDuty(t, val >> 5); break;
     case 75: setDecay(t, (uint8_t)((val * 17) >> 7)); break;          // 0..16
     case 76: setVibRate(t, val * (12.0f / 127.0f)); break;            // 0..12 Hz
-    case 120: case 123: allNotesOff(); break;
+    case 120: case 123: FOR_TARGET(t, voiceOff(i)); break;            // this channel only
   }
 }
 

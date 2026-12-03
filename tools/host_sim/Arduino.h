@@ -6,7 +6,8 @@
 #include <deque>
 using std::abs;
 extern std::deque<uint8_t> fakeMidi; extern uint32_t fakeMs;
-struct FakeSerial{ static const int NOPIN=-1; FakeSerial(){} FakeSerial(int,int){} void setRX(int){} void setTX(int){} void begin(int){}
+#define NOPIN 0xff
+struct FakeSerial{ FakeSerial(){} FakeSerial(int,int){} void setRX(int){} void setTX(int){} void begin(int){}
  int available(){return !fakeMidi.empty();} int read(){int b=fakeMidi.front();fakeMidi.pop_front();return b;} };
 extern FakeSerial Serial1; typedef FakeSerial SerialPIO;
 inline int analogRead(int pin){ return pin==26?2600:pin==27?1500:300; }

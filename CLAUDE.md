@@ -22,8 +22,8 @@ MIDI in over a 3.5 mm TRS jack, three off-board knobs. Planned: BLE MIDI using t
 - Knobs (via J3): GP26 duty, GP27 decay, GP28 vibrato rate. Smoothed; a knob only overrides MIDI CC once moved ("last moved wins").
 - Rev 2 pins: I2S BCK GP20, LCK GP21 (must be BCK+1), DIN GP22. MIDI RX GP19 via `SerialPIO` (receive-only),
   because GP19 isn't a hardware UART RX pin. These pins were chosen to keep all traces out of the antenna zone.
-- Not yet compiled for the real target (no Pico toolchain was available); only verified with tools/host_sim.
-  First job on a machine with the toolchain: `arduino-cli compile --fqbn rp2040:rp2040:rpipico2w firmware/nes_synth`.
+- Compiles for the Pico 2 W with Arduino-Pico 6.4.0 (2026-12-02), but has not run on real hardware yet.
+  Build: `arduino-cli compile --fqbn rp2040:rp2040:rpipico2w:freq=150 firmware/nes_synth`.
 
 ## Hardware (rev 2, 50 x 70 mm, 2 layer, all through-hole)
 - Pico in 2x20 female headers along the top, USB at the RIGHT board edge. Antenna end inboard at x≈18.5 mm.
@@ -53,6 +53,6 @@ MIDI in over a 3.5 mm TRS jack, three off-board knobs. Planned: BLE MIDI using t
 
 ## Open items / next steps
 1. User confirms jack Tip side + any pegs → adjust footprint if needed.
-2. Compile firmware on the real toolchain and flash.
+2. Flash the firmware and test it on a breadboard (check that core 1 keeps up with the audio).
 3. Add BLE MIDI (Pico 2 W, BTstack) alongside TRS MIDI, feeding the same midiByte()/handlers.
 4. Optional: DMC channel, sweep unit, arpeggios.
