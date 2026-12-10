@@ -24,6 +24,9 @@
   MIDI CCs (per channel):
     CC1 / CC77 vibrato depth   CC70 duty (4 steps)   CC75 decay (top = sustain)
     CC76 vibrato rate          CC120 / CC123 all notes off   Pitch bend +/-2 semitones
+    CC7 volume of that channel's voice(s), 127 (full) at power-on
+  Master volume: the Universal SysEx message F0 7F <device> 04 01 <lsb> <msb> F7 (full at power-on).
+  Output is 32-bit I2S, so turning either volume down costs no resolution.
 
   Board settings: Tools > Board > "Raspberry Pi Pico 2W", CPU speed 150 MHz.
   Core 0 handles MIDI (and knobs); core 1 does nothing but render audio.
@@ -72,8 +75,10 @@ struct VoiceCtl {
   volatile uint8_t  decay;        // 0..15 envelope period, 16 = sustain (pulses + noise)
   volatile float    vibDepth;     // semitones (pulses + triangle)
   volatile float    vibRate;      // Hz
+  volatile uint8_t  volume;       // CC7, 0..127
 };
 VoiceCtl ctl[NUM_VOICES];
+volatile uint16_t masterVolume = 16383;   // Universal SysEx master volume, 0..16383
 
 // ------------------------------------------------- audio-core state (core 1 only)
 static const uint8_t DUTY_TABLE[4][8] = {
@@ -136,9 +141,6 @@ Pulse    pulse[2];
 Triangle tri;
 Noise    noise;
 
-float pulseMixTable[31];        // NES nonlinear mixer, indexed by pulse1 + pulse2
-float tndMixTable[16][16];      // [triangle][noise], DMC = 0
-
 I2S i2s(OUTPUT);
 SerialPIO midiIn(NOPIN, PIN_MIDI_RX);   // receive-only PIO UART
 
@@ -187,6 +189,17 @@ static inline uint8_t envVolume(bool active, const Envelope &e, uint8_t velLevel
 
 static inline uint8_t velTo4bit(uint8_t vel) { return (uint8_t)((vel * 15 + 126) / 127); }
 
+// volume controls follow the usual MIDI square law: half way is a quarter of the level (-12 dB)
+static inline float volGain(uint8_t cc)        { float x = cc / 127.0f;   return x * x; }
+static inline float masterGain(uint16_t vol)   { float x = vol / 16383.0f; return x * x; }
+
+// NES nonlinear mixer (DMC = 0). Inputs are the 0..15 channel levels, here already scaled by CC7.
+static inline float pulseMix(float p) { return p <= 0.0f ? 0.0f : 95.88f / (8128.0f / p + 100.0f); }
+static inline float tndMix(float t, float n) {
+  float d = t / 8227.0f + n / 12241.0f;
+  return d <= 0.0f ? 0.0f : 159.79f / (1.0f / d + 100.0f);
+}
+
 #if SPEED_TEST
 // core 1 fills these in once per second of audio, then bumps stReport
 volatile uint32_t stAvg, stMax, stOver, stReport;   // cycles per sample (average, worst), samples over budget
@@ -196,17 +209,9 @@ volatile uint32_t midiMessages = 0;
 
 // ================================================================ core 1: audio
 void setup1() {
-  for (int i = 0; i < 31; i++)
-    pulseMixTable[i] = (i == 0) ? 0.0f : 95.88f / (8128.0f / (float)i + 100.0f);
-  for (int t = 0; t < 16; t++)
-    for (int n = 0; n < 16; n++) {
-      float d = t / 8227.0f + n / 12241.0f;
-      tndMixTable[t][n] = (d == 0.0f) ? 0.0f : 159.79f / (1.0f / d + 100.0f);
-    }
-
   i2s.setBCLK(PIN_BCK);
   i2s.setDATA(PIN_DIN);
-  i2s.setBitsPerSample(16);
+  i2s.setBitsPerSample(32);
   i2s.begin(SAMPLE_RATE);
 }
 
@@ -252,7 +257,7 @@ static void pollNoteEvents() {
   if (!ctl[V_NOISE].gate) noise.active = false;
 }
 
-static int16_t renderSample() {
+static int32_t renderSample() {
   static float    cycleAcc = 0.0f;
   static int      qfCounter = 0;
   static int      qfIndex = 0;
@@ -296,6 +301,27 @@ static int16_t renderSample() {
   bool triRun = tri.active && tri.period >= 2;   // ultrasonic periods are muted, as drivers do
   uint8_t noiseTap = noise.shortMode ? 6 : 1;
 
+  // ---- mixer outputs for this sample's levels, worked out again only when a level changes
+  static float pmix[4];            // [pulse 2 high << 1 | pulse 1 high]
+  static float tmix[2][16];        // [noise high][triangle step]
+  static float pKey[2] = {-1.0f, -1.0f}, tKey = -1.0f, nKey = -1.0f;
+  float pl[2];
+  for (int v = 0; v < 2; v++) pl[v] = pvol[v] * volGain(ctl[v].volume);
+  if (pl[0] != pKey[0] || pl[1] != pKey[1]) {
+    pKey[0] = pl[0]; pKey[1] = pl[1];
+    pmix[0] = 0.0f; pmix[1] = pulseMix(pl[0]); pmix[2] = pulseMix(pl[1]); pmix[3] = pulseMix(pl[0] + pl[1]);
+  }
+  float tg = volGain(ctl[V_TRI].volume);
+  float nl = nvol * volGain(ctl[V_NOISE].volume);
+  if (tg != tKey || nl != nKey) {
+    bool triChanged = tg != tKey;
+    tKey = tg; nKey = nl;
+    for (int t = 0; t < 16; t++) {
+      if (triChanged) tmix[0][t] = tndMix(t * tg, 0.0f);
+      tmix[1][t] = tndMix(t * tg, nl);
+    }
+  }
+
   // ---- run the APU cycle-by-cycle and average (box filter = cheap anti-aliasing)
   cycleAcc += APU_CYCLES_PER_SAMPLE;
   int cycles = (int)cycleAcc;
@@ -304,12 +330,12 @@ static int16_t renderSample() {
   float sum = 0.0f;
   for (int c = 0; c < cycles; c++) {
     // pulses (APU clock)
-    uint8_t pout = 0;
+    uint8_t pbits = 0;
     for (int v = 0; v < 2; v++) {
       Pulse &p = pulse[v];
       if (p.timer == 0) { p.timer = p.period; p.seq = (p.seq + 1) & 7; }
       else p.timer--;
-      if (DUTY_TABLE[duty[v]][p.seq]) pout += pvol[v];
+      if (DUTY_TABLE[duty[v]][p.seq]) pbits |= (uint8_t)(1 << v);
     }
     // triangle (CPU clock = twice per APU cycle)
     for (int k = 0; k < 2; k++) {
@@ -322,9 +348,9 @@ static int16_t renderSample() {
       uint16_t fb = (noise.lfsr ^ (noise.lfsr >> noiseTap)) & 1;
       noise.lfsr = (noise.lfsr >> 1) | (fb << 14);
     } else noise.timer--;
-    uint8_t nout = (noise.lfsr & 1) ? 0 : nvol;
+    uint8_t nhigh = (noise.lfsr & 1) ^ 1;
 
-    sum += pulseMixTable[pout] + tndMixTable[TRI_TABLE[tri.seq]][nout];
+    sum += pmix[pbits] + tmix[nhigh][TRI_TABLE[tri.seq]];
   }
   float x = sum / (float)cycles;
 
@@ -333,10 +359,10 @@ static int16_t renderSample() {
   float y2 = aHp2 * (hp2y + y1 - hp2x);  hp2x = y1; hp2y = y2;
   lpY += bLp * (y2 - lpY);
 
-  float s = lpY * OUTPUT_GAIN * 32767.0f;
-  if (s > 32767.0f) s = 32767.0f;
-  if (s < -32768.0f) s = -32768.0f;
-  return (int16_t)s;
+  float s = lpY * OUTPUT_GAIN * masterGain(masterVolume);
+  if (s > 1.0f) s = 1.0f;
+  if (s < -1.0f) s = -1.0f;
+  return (int32_t)lrintf(s * 8388607.0f) * 256;   // 24 bits, left-aligned in the 32-bit frame
 }
 
 void loop1() {
@@ -344,7 +370,7 @@ void loop1() {
   static uint32_t n = 0, worst = 0, over = 0;
   static uint64_t total = 0;
   uint32_t start = rp2040.getCycleCount();
-  int16_t s = renderSample();
+  int32_t s = renderSample();
   uint32_t used = rp2040.getCycleCount() - start;
   total += used;
   if (used > worst) worst = used;
@@ -356,9 +382,9 @@ void loop1() {
     n = 0; worst = 0; over = 0; total = 0;
   }
 #else
-  int16_t s = renderSample();
+  int32_t s = renderSample();
 #endif
-  i2s.write16(s, s);   // blocks until the DMA buffer has room
+  i2s.write32(s, s);   // blocks until the DMA buffer has room
 #if SPEED_TEST
   if (i2s.getUnderflow()) stUnderruns = stUnderruns + 1;
 #endif
@@ -376,6 +402,7 @@ static void setDecay(int t, uint8_t d)  { FOR_TARGET(t, ctl[i].decay = d); }
 static void setVibRate(int t, float r)  { FOR_TARGET(t, ctl[i].vibRate = r); }
 static void setVibDepth(int t, float d) { FOR_TARGET(t, ctl[i].vibDepth = d); }
 static void setBend(int t, float b)     { FOR_TARGET(t, ctl[i].bend = b); }
+static void setVolume(int t, uint8_t v) { FOR_TARGET(t, ctl[i].volume = v); }
 
 // ---- voice allocation
 uint32_t voiceAge[2] = {0, 0};
@@ -431,6 +458,7 @@ static void controlChange(uint8_t ch, uint8_t cc, uint8_t val) {
   int t = targetVoice(ch);
   if (t == T_NONE) return;
   switch (cc) {
+    case 7:  setVolume(t, val); break;
     case 1:  case 77: setVibDepth(t, val / 127.0f); break;            // up to 1 semitone
     case 70: setDuty(t, val >> 5); break;
     case 75: setDecay(t, (uint8_t)((val * 17) >> 7)); break;          // 0..16
@@ -446,18 +474,37 @@ static void pitchBend(uint8_t ch, uint8_t lsb, uint8_t msb) {
   setBend(t, raw * (2.0f / 8192.0f));
 }
 
-// ---- MIDI byte parser (running status, ignores realtime + sysex), one per input so the
-//      jack and USB can't mix up each other's half-received messages
+// ---- MIDI byte parser (running status, ignores realtime; of sysex only reads master volume),
+//      one per input so the jack and USB can't mix up each other's half-received messages
 struct MidiParser {
   uint8_t status = 0, data[2] = {0, 0}, count = 0;
+  uint8_t sx[6];                 // the first sysex bytes after F0
+  int8_t  sxLen = -1;            // -1 = not in a sysex; stops counting at 7 (too long to matter)
   void byte(uint8_t b);
+  void sysexEnd();
 };
+
+// Universal Real Time master volume: F0 7F <device, any> 04 01 <lsb> <msb> F7
+void MidiParser::sysexEnd() {
+  if (sxLen == 6 && sx[0] == 0x7F && sx[2] == 0x04 && sx[3] == 0x01) {
+    masterVolume = (uint16_t)(sx[4] | (sx[5] << 7));
+    midiMessages = midiMessages + 1;
+  }
+  sxLen = -1;
+}
 MidiParser jackParser, usbParser;
 
 void MidiParser::byte(uint8_t b) {
   if (b >= 0xF8) return;                         // realtime: clock, start, stop...
-  if (b >= 0xF0) { status = 0; return; }         // sysex / system common
-  if (b & 0x80) { status = b; count = 0; return; }
+  if (b == 0xF0) { status = 0; sxLen = 0; return; }
+  if (b == 0xF7) { if (sxLen >= 0) sysexEnd(); return; }
+  if (b >= 0xF0) { status = 0; sxLen = -1; return; }   // system common
+  if (b & 0x80) { status = b; count = 0; sxLen = -1; return; }
+  if (sxLen >= 0) {
+    if (sxLen < 6) sx[sxLen] = b;
+    if (sxLen < 7) sxLen++;
+    return;
+  }
   if (!status) return;
 
   data[count++] = b;
@@ -534,7 +581,7 @@ static void speedTestReport() {
 void setup() {
   for (int v = 0; v < NUM_VOICES; v++) {
     ctl[v].gate = false; ctl[v].trigger = 0; ctl[v].bend = 0;
-    ctl[v].duty = 2; ctl[v].decay = 8; ctl[v].vibDepth = 0; ctl[v].vibRate = 5;
+    ctl[v].duty = 2; ctl[v].decay = 8; ctl[v].vibDepth = 0; ctl[v].vibRate = 5; ctl[v].volume = 127;
   }
 
 #if USE_KNOBS
