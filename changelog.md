@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-09
+
+The synth now has volume controls. CC 7 sets the volume of each of its MIDI channels, so the pulses, triangle, and noise can be balanced against each other, and the triangle can be turned down even though the NES itself could not. The volume scales each voice before the NES mixer, so the voices still blend the way they do on the console. A master volume, set with the standard MIDI master volume message (Universal SysEx), turns everything down together. Both start at full, so the synth sounds as loud as before until they are changed.
+
+The sound now goes to the DAC as 24-bit samples instead of 16-bit, so turning the volume down no longer costs any detail. At full volume the output is the same as before. The PC simulator writes 32-bit WAV files to match, and running it as `sim volume` checks each volume step.
+
 ## 2026-12-02
 
 The firmware now compiles for the Pico 2 W. The sketch used `SerialPIO::NOPIN`, but Arduino-Pico defines plain `NOPIN`, so it could not build. The PC simulator's stand-in for the serial port had the same mistake, which hid the problem, and it now matches the real package.

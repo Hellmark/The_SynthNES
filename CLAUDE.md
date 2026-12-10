@@ -9,16 +9,18 @@ MIDI in over a 3.5 mm TRS jack, three off-board knobs. Planned: BLE MIDI using t
 - `hardware/gerbers/` — fab outputs for rev 2 (JLCPCB/PCBWay ready).
 - `hardware/generator/` — Python that GENERATES the schematic and PCB. `design.py` is the single source of truth
   (parts, nets, placement). Edit it, then regenerate; don't hand-edit the generated files unless you stop using the generator.
-- `tools/host_sim/` — compiles the sketch on a PC with stubbed Arduino/I2S/serial, feeds scripted MIDI, writes `out.wav`.
+- `tools/host_sim/` — compiles the sketch on a PC with stubbed Arduino/I2S/serial, feeds scripted MIDI, writes `out.wav` (32-bit). `./sim volume` runs a CC7 and master volume test and prints the peak level of each step.
 
 ## Firmware
-- Core 0: MIDI parser (jack and USB) + optional knob reading. Core 1: audio only (48 kHz, 16-bit, I2S blocking writes).
+- Core 0: MIDI parser (jack and USB) + optional knob reading. Core 1: audio only (48 kHz, 32-bit I2S frames carrying 24-bit samples, blocking writes).
 - APU emulation: 2 pulse (4 duties, 4-bit vol, hardware envelope at 240 Hz), triangle (32-step, no volume), noise
   (15-bit LFSR, 16 NTSC periods, long/short mode). Real 11-bit timer quantization, NES nonlinear mixer tables,
   output filters HP 90 Hz, HP 440 Hz, LP 14 kHz. APU stepped per APU cycle and box-averaged per sample (anti-aliasing).
 - MIDI map: ch1 = both pulses (DUO_MODE 1, 2-voice) or ch1/ch2 = pulse 1/2 (DUO_MODE 0); ch3 = triangle; ch4 = noise
   (notes 36-51 long mode, 52-67 short mode, higher note = faster). CC1/CC77 vib depth, CC70 duty, CC75 decay
-  (top = sustain), CC76 vib rate, CC120/123 all off, pitch bend ±2.
+  (top = sustain), CC76 vib rate, CC120/123 all off, pitch bend ±2. CC7 = that channel's volume (square law, 127 at power-on),
+  applied to the channel's 0..15 level before the nonlinear mixer, so the triangle can be turned down too.
+  Master volume: Universal SysEx `F0 7F <dev> 04 01 <lsb> <msb> F7`, applied after the filters. Both default to full.
 - USB MIDI: built-in Arduino-Pico `MIDIUSB` library, device name "The_SynthNES". Jack and USB each have their own parser.
 - `USE_KNOBS` (default 0): CC only, J3 can stay empty. `SPEED_TEST` (default 0): plays all four voices and prints core 1 load
   over USB serial once per second. Both can be set with `--build-property compiler.cpp.extra_flags=-DSPEED_TEST=1`.
