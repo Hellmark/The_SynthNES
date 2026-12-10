@@ -9,10 +9,13 @@ MIDI in over a 3.5 mm TRS jack, three off-board knobs. Planned: BLE MIDI using t
 - `hardware/gerbers/` — fab outputs for rev 2 (JLCPCB/PCBWay ready).
 - `hardware/generator/` — Python that GENERATES the schematic and PCB. `design.py` is the single source of truth
   (parts, nets, placement). Edit it, then regenerate; don't hand-edit the generated files unless you stop using the generator.
-- `tools/host_sim/` — compiles the sketch (and `usb_audio.cpp`) on a PC with stubbed Arduino/I2S/serial/TinyUSB, feeds scripted MIDI,
-  writes `out.wav` (32-bit). Build: `g++ -O2 -std=c++20 -I. main.cpp -o sim` in that folder. `./sim volume` runs a CC7 and master
+- `tools/host_sim/` — compiles the sketch (with `usb_audio.cpp` and `bt_audio.cpp`) on a PC with stubbed Arduino/I2S/serial/TinyUSB/A2DP,
+  feeds scripted MIDI, writes `out.wav` (32-bit).
+  Build: `g++ -O2 -std=c++20 -I. main.cpp ../../firmware/The_SynthNES/bt_audio.cpp -o sim` in that folder. `./sim volume` runs a CC7 and master
   volume test and prints the peak level of each step. `./sim usb` checks the USB audio descriptor and class driver, then streams
-  20 s at three clock offsets (synth vs computer, ±300 ppm) and checks the stream has no gaps or dropouts.
+  20 s at three clock offsets (synth vs computer, ±300 ppm) and checks the stream has no gaps or dropouts. `./sim resample`
+  measures the 48→44.1 kHz resampler with tones. `./sim bt` checks reconnect at power-on, that the headphones get exactly the
+  DAC's samples resampled, no underflow at ±300 ppm, and BOOTSEL pairing (with all notes stopped after it).
 
 ## Firmware
 - Core 0: MIDI parser (jack and USB) + optional knob reading. Core 1: audio only (48 kHz, 32-bit I2S frames carrying 24-bit samples, blocking writes).
@@ -30,13 +33,21 @@ MIDI in over a 3.5 mm TRS jack, three off-board knobs. Planned: BLE MIDI using t
   Own small class driver via `usbd_app_driver_get_cb`. Core 1 pushes every sample into a ring; the USB IRQ on core 0 sends
   47/48/49 samples per 1 ms frame to hold the ring near 4 ms (core 1 renders in 64-sample bursts, one I2S DMA buffer).
   The configuration descriptor is over the library's 256-byte default, so `usbAudioBegin()` gives it a 512-byte buffer.
+- Bluetooth audio (`bt_audio.cpp`, `BT_AUDIO` in `bt_audio.h`, default 1): A2DP source to headphones/speaker, needs
+  Tools > IP/Bluetooth Stack > "IPv4 + Bluetooth". The library only offers 44.1 kHz (its 48 kHz setting doesn't change what it
+  offers headphones), so loop() resamples 48→44.1 kHz (`resample.h`: polyphase windowed sinc, 147 phases x 48 taps, flat to
+  19 kHz, images > 85 dB down) into the library's 1024-frame buffer, prefilled half full on connect; below 1/4 full it repeats
+  one sample per 10 ms at most. Pairing: BOOTSEL (polled every 50 ms) → `a2dp.connect()` forgets old keys, scans ~5 s, connects
+  to the first sink; MIDI goes unread meanwhile, so all voices are stopped after. Reconnect: 3 s after power-on, then every 20 s
+  while disconnected, to the one stored link key. Headphones keep their own volume (AVRCP), so nothing is scaled here.
+- Core 1 feeds USB and Bluetooth through `sample_ring.h` (SPSC ring, drops when full).
 - `USE_KNOBS` (default 0): CC only, J3 can stay empty. `SPEED_TEST` (default 0): plays all four voices and prints core 1 load
   over USB serial once per second. Both can be set with `--build-property compiler.cpp.extra_flags=-DSPEED_TEST=1`.
 - Knobs (via J3, only when `USE_KNOBS` is 1): GP26 duty, GP27 decay, GP28 vibrato rate. Smoothed; a knob only overrides MIDI CC once moved ("last moved wins").
 - Rev 2 pins: I2S BCK GP20, LCK GP21 (must be BCK+1), DIN GP22. MIDI RX GP19 via `SerialPIO` (receive-only),
   because GP19 isn't a hardware UART RX pin. These pins were chosen to keep all traces out of the antenna zone.
 - Compiles for the Pico 2 W with Arduino-Pico 6.4.0 (2026-12-02), but has not run on real hardware yet.
-  Build: `arduino-cli compile --fqbn rp2040:rp2040:rpipico2w:freq=150,usbstack=tinyusb firmware/The_SynthNES`.
+  Build: `arduino-cli compile --fqbn rp2040:rp2040:rpipico2w:freq=150,usbstack=tinyusb,ipbtstack=ipv4btcble firmware/The_SynthNES`.
 
 ## Hardware (rev 2, 50 x 70 mm, 2 layer, all through-hole)
 - Pico in 2x20 female headers along the top, USB at the RIGHT board edge. Antenna end inboard at x≈18.5 mm.
@@ -67,6 +78,6 @@ MIDI in over a 3.5 mm TRS jack, three off-board knobs. Planned: BLE MIDI using t
 ## Open items / next steps
 1. User confirms jack Tip side + any pegs → adjust footprint if needed.
 2. Run the `SPEED_TEST` build on a bare Pico 2 W (check that core 1 keeps up with the audio), then test on a breadboard.
-3. Add BLE MIDI (Pico 2 W, BTstack) alongside TRS and USB MIDI, with its own MidiParser.
-4. Bluetooth audio out to headphones (A2DP source, Arduino-Pico `BluetoothAudio`), wanted by the user even with its ~150-200 ms delay.
-5. Optional: DMC channel, sweep unit, arpeggios.
+3. Add BLE MIDI (Pico 2 W, BTstack) alongside TRS and USB MIDI, with its own MidiParser. Bluetooth audio already runs BTstack
+   (Classic); BLE MIDI shares the stack and radio, so check the reconnect paging every 20 s doesn't hurt BLE latency.
+4. Optional: DMC channel, sweep unit, arpeggios.

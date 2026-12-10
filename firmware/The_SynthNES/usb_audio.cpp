@@ -14,6 +14,7 @@
 #include <Adafruit_TinyUSB.h>
 #include "device/usbd_pvt.h"
 #include "usb_audio.h"
+#include "sample_ring.h"
 
 #ifndef USE_TINYUSB
 #error "USB audio needs Tools > USB Stack > Adafruit TinyUSB"
@@ -21,20 +22,11 @@
 
 static const uint32_t SAMPLES_PER_MS = 48;
 static const uint16_t MAX_PACKET     = (SAMPLES_PER_MS + 1) * 3;   // 49 samples x 3 bytes
-static const uint32_t RING           = 1024;                       // samples, power of two
 static const uint32_t TARGET         = 4 * SAMPLES_PER_MS;         // keep about 4 ms ready
 
-// ring buffer: core 1 writes, core 0 (USB interrupt) reads
-static int32_t           ring[RING];
-static volatile uint32_t ringW = 0, ringR = 0;
+static SampleRing<1024> ring;               // core 1 writes, the USB interrupt on core 0 reads
 
-void usbAudioPush(int32_t s) {
-  uint32_t w = ringW;
-  if (w - ringR >= RING) return;            // full: nobody is recording, drop it
-  ring[w & (RING - 1)] = s;
-  __sync_synchronize();
-  ringW = w + 1;
-}
+void usbAudioPush(int32_t s) { ring.push(s); }
 
 // ------------------------------------------------------------------ descriptors
 static uint8_t        acItf = 0xFF;         // audio control interface; streaming is acItf + 1
@@ -89,7 +81,7 @@ static bool          primed = false;      // buffer has filled to TARGET since s
 static uint8_t       packet[MAX_PACKET] __attribute__((aligned(4)));
 
 static uint16_t buildPacket() {
-  uint32_t r = ringR, fill = ringW - r;
+  uint32_t r = ring.r, fill = ring.fill();
   if (!primed && fill >= TARGET) primed = true;
   if (!primed || fill < SAMPLES_PER_MS - 1) {        // starting, or ran dry: send silence and refill
     primed = false;
@@ -102,13 +94,12 @@ static uint16_t buildPacket() {
   if (n > fill) n = fill;
   uint8_t *p = packet;
   for (uint32_t i = 0; i < n; i++) {
-    int32_t s = ring[(r + i) & (RING - 1)];
+    int32_t s = ring.at(r + i);
     *p++ = (uint8_t)(s >> 8);
     *p++ = (uint8_t)(s >> 16);
     *p++ = (uint8_t)(s >> 24);
   }
-  __sync_synchronize();
-  ringR = r + n;
+  ring.consume(n);
   return (uint16_t)(n * 3);
 }
 
@@ -121,7 +112,7 @@ static void setAlt(uint8_t rhport, uint8_t alt) {
   altSetting = alt;
   if (alt == 1 && epDesc) {
     usbd_edpt_iso_activate(rhport, (tusb_desc_endpoint_t const *)epDesc);
-    ringR = ringW;                 // drop whatever sat in the buffer while nobody listened
+    ring.clear();                  // drop whatever sat in the buffer while nobody listened
     primed = false;
     streaming = true;
     sendPacket(rhport);

@@ -14,6 +14,8 @@
     Pins were chosen to keep every trace away from the Pico 2 W antenna (BLE MIDI ready).
     USB:       USB MIDI device and USB sound input ("The_SynthNES"): play it from a computer and
                record it in a DAW (mono, 24-bit, 48 kHz). MIDI works alongside the MIDI jack.
+    Bluetooth: sound out to headphones or a speaker (delayed ~150-200 ms, as Bluetooth is). To pair,
+               put them in pairing mode and press BOOTSEL; it reconnects by itself after that.
     Knobs:     GP26 = Duty (pulses), GP27 = Envelope decay (pulses + noise),
                GP28 = Vibrato rate (pulses + triangle). Only read when USE_KNOBS is 1.
 
@@ -30,7 +32,8 @@
   Output is 32-bit I2S, so turning either volume down costs no resolution.
 
   Board settings: Tools > Board > "Raspberry Pi Pico 2W", CPU speed 150 MHz,
-                  Tools > USB Stack > "Adafruit TinyUSB" (needed for the USB sound input).
+                  Tools > USB Stack > "Adafruit TinyUSB" (needed for the USB sound input),
+                  Tools > IP/Bluetooth Stack > "IPv4 + Bluetooth" (for Bluetooth audio; BT_AUDIO 0 skips it).
   Core 0 handles MIDI (and knobs); core 1 does nothing but render audio.
 */
 
@@ -39,6 +42,7 @@
 #include <Adafruit_TinyUSB.h>
 #include <math.h>
 #include "usb_audio.h"
+#include "bt_audio.h"
 
 // ----------------------------------------------------------------- config
 #define DUO_MODE        1
@@ -387,7 +391,8 @@ void loop1() {
 #else
   int32_t s = renderSample();
 #endif
-  usbAudioPush(s);     // the USB sound input gets the same samples
+  usbAudioPush(s);     // the USB sound input and Bluetooth get the same samples
+  btAudioPush(s);
   i2s.write32(s, s);   // blocks until the DMA buffer has room
 #if SPEED_TEST
   if (i2s.getUnderflow()) stUnderruns = stUnderruns + 1;
@@ -608,6 +613,7 @@ void setup() {
     delay(10);
     TinyUSBDevice.attach();
   }
+  btAudioBegin();
 
 #if SPEED_TEST
   Serial.begin(115200);
@@ -622,6 +628,9 @@ void loop() {
 #ifdef TINYUSB_NEED_POLLING_TASK
   TinyUSBDevice.task();
 #endif
+  if (btAudioTask()) {               // pairing kept MIDI waiting: note-offs may have been missed
+    FOR_TARGET(T_ALL, voiceOff(i));
+  }
 
 #if SPEED_TEST
   speedTestReport();

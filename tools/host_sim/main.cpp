@@ -1,10 +1,13 @@
 #include "Arduino.h"
 #include "I2S.h"
 #include "Adafruit_TinyUSB.h"
+#include "BluetoothAudio.h"
 std::deque<uint8_t> fakeUsbMidi; FakeTinyUSBDevice TinyUSBDevice;
+std::vector<std::array<uint8_t,6>> fakeLinkKeys; int fakeBootselReads=0; FakeBootsel BOOTSEL; A2DPSource *fakeA2dp=nullptr;
 std::deque<uint8_t> fakeMidi; uint32_t fakeMs=0; FakeSerial Serial1; std::vector<int32_t> outBuf;
 #include "../../firmware/The_SynthNES/The_SynthNES.ino"
 #include "../../firmware/The_SynthNES/usb_audio.cpp"
+#include "../../firmware/The_SynthNES/resample.h"
 #include <cstdio>
 #include <cstring>
 #include <algorithm>
@@ -41,7 +44,7 @@ static void streamRun(usbd_class_driver_t const*drv,double ppm,double seconds){
    if(usbBusy){
      std::vector<uint8_t> p=usbPending; usbBusy=false; packets++;
      size_t n=p.size()/3; bool silent=std::all_of(p.begin(),p.end(),[](uint8_t b){return b==0;});
-     if(started&&n){ uint32_t fill=ringW-ringR; minFill=std::min(minFill,fill); maxFill=std::max(maxFill,fill); }
+     if(started&&n){ uint32_t fill=ring.fill(); minFill=std::min(minFill,fill); maxFill=std::max(maxFill,fill); }
      if(n>=47&&n<=49) sizes[n-47]++; else other++;
      if(!silent){
        for(size_t i=0;i<n;i++){ uint32_t v=p[3*i]|p[3*i+1]<<8|p[3*i+2]<<16; if(started&&v!=((last+1)&0xFFFFFF))gaps++; last=v; started=true; }
@@ -86,12 +89,89 @@ static int usbTest(){
  return fails?1:0;
 }
 
+// ---- resampler: pure tones across the band; level, and everything that isn't the tone
+static Resampler48to441 testRs;
+static int resampleTest(){
+ printf("48 -> 44.1 kHz resampler:\n");
+ testRs.begin();
+ for(double f: {100.,1000.,5000.,10000.,15000.,18000.,19000.,20000.,21000.,22000.}){
+   testRs.reset(); std::vector<double> y; long n=0;
+   while(y.size()<44100){ while(testRs.needed()>0){ testRs.put((float)(0.5*sin(2*M_PI*f*n/48000.0))); n++; } y.push_back(testRs.get()); }
+   double ss=0,sc=0,cc=0,ys=0,yc=0; size_t a=4410;     // least-squares fit of the tone over the last 0.9 s
+   for(size_t i=a;i<y.size();i++){double t=2*M_PI*f*i/44100.0,sn=sin(t),cs=cos(t); ss+=sn*sn; cc+=cs*cs; sc+=sn*cs; ys+=y[i]*sn; yc+=y[i]*cs;}
+   double det=ss*cc-sc*sc, A=(ys*cc-yc*sc)/det, B=(yc*ss-ys*sc)/det, amp=hypot(A,B), res=0;
+   for(size_t i=a;i<y.size();i++){double t=2*M_PI*f*i/44100.0, e=y[i]-A*sin(t)-B*cos(t); res+=e*e;}
+   double level=20*log10(amp/0.5), clean=10*log10((amp*amp/2)/(res/(y.size()-a)));
+   printf("  %6.0f Hz: level %+6.2f dB, everything else %5.1f dB below the tone\n",f,level,clean);
+   if(f<=19000&&fabs(level)>0.1){printf("  FAIL passband\n");fails++;}
+   if(f<=20000&&clean<80){printf("  FAIL images\n");fails++;}
+ }
+ printf(fails?"FAILED: %d\n":"all passed\n",fails);
+ return fails?1:0;
+}
+
+// ---- Bluetooth: reconnect at power-on, the stream the headphones get, clock drift, pairing
+static double btPullAcc=0;
+static int64_t btK0=-1;
+static bool btMark=false;
+static void btRun(double ms,double ppm){
+ A2DPSource &bt=*fakeA2dp;
+ for(int i=0;i<(int)ms;i++){
+   fakeMs++; loop();
+   if(btMark){btK0=(int64_t)outBuf.size();btMark=false;}   // the first sample core 1 pushes after loop() saw the link
+   for(int k=0;k<48;k++) loop1();
+   if(bt.linked){ btPullAcc+=44.1*(1+ppm*1e-6); size_t n=(size_t)btPullAcc; btPullAcc-=n; bt.pull(n); }
+ }
+}
+static int btTest(){
+ printf("Bluetooth audio:\n");
+ A2DPSource &bt=*fakeA2dp;
+ for(uint8_t b: {0xB0,75,127,0x90,60,100,0x90,67,100,0x92,48,100}) fakeMidi.push_back(b);   // a held chord
+ fakeLinkKeys.push_back({{1,2,3,4,5,6}});                                                   // paired before power-on
+ btRun(2900,0); check(bt.connectsTo==0,"no reconnect before 3 s");
+ btRun(200,0);  check(bt.connectsTo==1&&bt.lastConnectAddr==std::array<uint8_t,6>{{1,2,3,4,5,6}},"reconnects to the paired headphones at 3 s");
+ bt.linked=true; btMark=true; bt.received.clear(); bt.underflows=0;
+ btRun(20000,0);
+ // what the headphones should get: 512 frames of silence, then the DAC's samples resampled
+ static Resampler48to441 ref; ref.begin(); std::vector<int16_t> exp(512,0);
+ for(size_t i=(size_t)btK0;i<outBuf.size();){
+   while(ref.needed()>0&&i<outBuf.size()) ref.put(outBuf[i++]*(1.0f/2147483648.0f));
+   if(ref.needed()>0) break;
+   float y=ref.get()*32767.0f; exp.push_back((int16_t)(y>=32767.0f?32767:y<=-32768.0f?-32768:lrintf(y)));
+ }
+ size_t same=0; while(same<bt.received.size()&&same<exp.size()&&bt.received[same]==exp[same]) same++;
+ int16_t pk=0; for(auto v:bt.received) pk=std::max<int16_t>(pk,(int16_t)abs(v));
+ printf("  20 s: headphones took %zu frames (%.1f s), first %zu match the DAC resampled, peak %d, underflows %d\n",
+        bt.received.size(),bt.received.size()/44100.0,same,pk,bt.underflows);
+ check(same==bt.received.size()&&same>44100*19&&pk>1000,"  the headphones get exactly the DAC's sound, resampled (so nothing repeated or lost)");
+ check(bt.underflows==0,"  no underflows");
+ bt.linked=false; btRun(1000,0);
+ check(bt.connectsTo==2,"link lost: tries to reconnect");
+ for(double ppm:{300.0,-300.0}){
+   bt.linked=true; bt.received.clear(); bt.underflows=0; btRun(60000,ppm);
+   printf("  headphones' clock %+4.0f ppm, 60 s: took %zu frames, underflows %d, buffer now %zu frames\n",
+          ppm,bt.received.size(),bt.underflows,bt.frames());
+   check(bt.underflows==0,"  no underflows");
+   bt.linked=false; btRun(100,0);
+ }
+ bt.linked=true; btRun(100,0);
+ bool held=ctl[0].gate||ctl[1].gate;
+ fakeBootselReads=3; btRun(100,0);
+ bool anyGate=false; for(int v=0;v<NUM_VOICES;v++) anyGate|=ctl[v].gate;
+ check(bt.pairScans==1&&fakeLinkKeys.size()==1&&fakeLinkKeys[0]==bt.pairWith,"BOOTSEL pairs with new headphones and forgets the old ones");
+ check(held&&!anyGate,"after pairing, held notes are stopped");
+ printf(fails?"FAILED: %d\n":"all passed\n",fails);
+ return fails?1:0;
+}
+
 // peak of the output between two sample numbers, in 16-bit units
 static double peak16(size_t a,size_t b){int64_t m=0; for(size_t i=a;i<b&&i<outBuf.size();i++){int64_t v=llabs((int64_t)outBuf[i]); if(v>m)m=v;} return m/65536.0;}
 int main(int argc,char**argv){
  bool volTest=argc>1&&!strcmp(argv[1],"volume");
  setup(); setup1();
  if(argc>1&&!strcmp(argv[1],"usb")) return usbTest();
+ if(argc>1&&!strcmp(argv[1],"resample")) return resampleTest();
+ if(argc>1&&!strcmp(argv[1],"bt")) return btTest();
  // events: (sample, bytes)
  struct E{int s; std::vector<uint8_t> b;};
  std::vector<E> ev={{0,{0x92,45,100}},{40000,{0x82,45,0}},{48000,{0x93,40,127}},{60000,{0x83,40,0}},{62000,{0x93,60,127}},{74000,{0x83,60,0}},{76000,{0x90,72,100}},{76000,{0x92,48,100}},{76000,{0x93,38,90}}};
