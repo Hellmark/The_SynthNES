@@ -1,7 +1,7 @@
 # The_SynthNES — project context
 
 A hardware synth module that emulates the NES 2A03 sound chip. Raspberry Pi Pico 2 W + GY-PCM5102 I2S DAC board,
-MIDI in over a 3.5 mm TRS jack, three off-board knobs. Planned: BLE MIDI using the Pico 2 W radio.
+MIDI in over a 3.5 mm TRS jack, USB and BLE, three off-board knobs.
 
 ## Layout of this repo
 - `firmware/The_SynthNES/The_SynthNES.ino` — Arduino sketch (earlephilhower Arduino-Pico core, board "Raspberry Pi Pico 2W", 150 MHz).
@@ -15,10 +15,12 @@ MIDI in over a 3.5 mm TRS jack, three off-board knobs. Planned: BLE MIDI using t
   volume test and prints the peak level of each step. `./sim usb` checks the USB audio descriptor and class driver, then streams
   20 s at three clock offsets (synth vs computer, ±300 ppm) and checks the stream has no gaps or dropouts. `./sim resample`
   measures the 48→44.1 kHz resampler with tones. `./sim bt` checks reconnect at power-on, that the headphones get exactly the
-  DAC's samples resampled, no underflow at ±300 ppm, and BOOTSEL pairing (with all notes stopped after it).
+  DAC's samples resampled, no underflow at ±300 ppm, and BOOTSEL pairing (with all notes stopped after it). `./sim ble` checks
+  the BLE MIDI packet decoder (timestamps, running status, sysex over two packets, full ring) and BLE MIDI through `loop()`;
+  the sim stands in for `ble_midi.cpp` itself, so it isn't compiled there.
 
 ## Firmware
-- Core 0: MIDI parser (jack and USB) + optional knob reading. Core 1: audio only (48 kHz, 32-bit I2S frames carrying 24-bit samples, blocking writes).
+- Core 0: MIDI parser (jack, USB and BLE) + optional knob reading. Core 1: audio only (48 kHz, 32-bit I2S frames carrying 24-bit samples, blocking writes).
 - APU emulation: 2 pulse (4 duties, 4-bit vol, hardware envelope at 240 Hz), triangle (32-step, no volume), noise
   (15-bit LFSR, 16 NTSC periods, long/short mode). Real 11-bit timer quantization, NES nonlinear mixer tables,
   output filters HP 90 Hz, HP 440 Hz, LP 14 kHz. APU stepped per APU cycle and box-averaged per sample (anti-aliasing).
@@ -40,6 +42,14 @@ MIDI in over a 3.5 mm TRS jack, three off-board knobs. Planned: BLE MIDI using t
   one sample per 10 ms at most. Pairing: BOOTSEL (polled every 50 ms) → `a2dp.connect()` forgets old keys, scans ~5 s, connects
   to the first sink; MIDI goes unread meanwhile, so all voices are stopped after. Reconnect: 3 s after power-on, then every 20 s
   while disconnected, to the one stored link key. Headphones keep their own volume (AVRCP), so nothing is scaled here.
+- BLE MIDI (`ble_midi.cpp`, `BLE_MIDI` in `ble_midi.h`, default 1): standard BLE MIDI service, peripheral, advertised as
+  "The_SynthNES", no pairing code (Just Works / numeric comparison auto-confirmed), one host at a time. Uses BTstack directly
+  (att_db_util + att_server + advertising), NOT the core's BLE library: `BLE.begin()` re-runs `l2cap_init()`/`sm_init()`,
+  which wipes A2DP's L2CAP services, and A2DP's `connect()` then waits forever for a power-on event it missed. So
+  `bleMidiBegin()` runs after `btAudioBegin()` and only adds the GATT server (with `BT_AUDIO` 0 it does the l2cap/sm/power-on
+  itself). Writes arrive in the BT background context; `ble_midi_packet.h` strips header/timestamps into a byte ring (whole
+  packets or nothing) and loop() feeds its own MidiParser. Asks for an 11.25-15 ms connection interval. On disconnect all
+  voices stop and the BLE parser resets. Fits the core's limits: 2 HCI connections (headphones + BLE host), 512-byte ATT DB.
 - Core 1 feeds USB and Bluetooth through `sample_ring.h` (SPSC ring, drops when full).
 - `USE_KNOBS` (default 0): CC only, J3 can stay empty. `SPEED_TEST` (default 0): plays all four voices and prints core 1 load
   over USB serial once per second. Both can be set with `--build-property compiler.cpp.extra_flags=-DSPEED_TEST=1`.
@@ -78,6 +88,6 @@ MIDI in over a 3.5 mm TRS jack, three off-board knobs. Planned: BLE MIDI using t
 ## Open items / next steps
 1. User confirms jack Tip side + any pegs → adjust footprint if needed.
 2. Run the `SPEED_TEST` build on a bare Pico 2 W (check that core 1 keeps up with the audio), then test on a breadboard.
-3. Add BLE MIDI (Pico 2 W, BTstack) alongside TRS and USB MIDI, with its own MidiParser. Bluetooth audio already runs BTstack
-   (Classic); BLE MIDI shares the stack and radio, so check the reconnect paging every 20 s doesn't hurt BLE latency.
+3. On hardware: check BLE MIDI connects from macOS/iOS/Windows/Android, and its latency while headphones stream and while
+   the synth pages for absent headphones every 20 s (each try can take ~5 s of radio time). Check core 0 load with both on.
 4. Optional: DMC channel, sweep unit, arpeggios.

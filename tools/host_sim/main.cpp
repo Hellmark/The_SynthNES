@@ -8,6 +8,7 @@ std::deque<uint8_t> fakeMidi; uint32_t fakeMs=0; FakeSerial Serial1; std::vector
 #include "../../firmware/The_SynthNES/The_SynthNES.ino"
 #include "../../firmware/The_SynthNES/usb_audio.cpp"
 #include "../../firmware/The_SynthNES/resample.h"
+#include "../../firmware/The_SynthNES/ble_midi_packet.h"
 #include <cstdio>
 #include <cstring>
 #include <algorithm>
@@ -23,6 +24,12 @@ bool tud_control_xfer(uint8_t,tusb_control_request_t const*r,void*b,uint16_t n){
 
 static int fails=0;
 static void check(bool ok,const char*what){printf("  %s %s\n",ok?"ok  ":"FAIL",what); if(!ok)fails++;}
+
+// ---- BLE MIDI stand-ins: the test writes packets as a host would, and says when it disconnects
+static BleMidiIn fakeBle; static bool fakeBleLost=false;
+void bleMidiBegin(){}
+int  bleMidiRead(){return fakeBle.read();}
+bool bleMidiLost(){bool l=fakeBleLost; fakeBleLost=false; return l;}
 
 static void setAltReq(usbd_class_driver_t const*drv,uint8_t alt){
  tusb_control_request_t rq{}; rq.bmRequestType_bit.type=TUSB_REQ_TYPE_STANDARD; rq.bmRequestType_bit.recipient=TUSB_REQ_RCPT_INTERFACE;
@@ -164,6 +171,45 @@ static int btTest(){
  return fails?1:0;
 }
 
+// the MIDI bytes one packet decodes to
+static std::vector<uint8_t> bleDecode(BleMidiIn&in,std::vector<uint8_t> p){
+ in.packet(p.data(),(uint16_t)p.size()); std::vector<uint8_t> o; int b; while((b=in.read())>=0) o.push_back((uint8_t)b); return o;
+}
+static void blePacket(std::vector<uint8_t> p){fakeBle.packet(p.data(),(uint16_t)p.size()); fakeMs++; loop();}
+static bool pulsePlays(uint8_t note){return (ctl[V_PULSE1].gate&&ctl[V_PULSE1].note==note)||(ctl[V_PULSE2].gate&&ctl[V_PULSE2].note==note);}
+static int bleTest(){
+ printf("BLE MIDI packets:\n");
+ static BleMidiIn in;
+ typedef std::vector<uint8_t> V;
+ check(bleDecode(in,{0x80,0x80,0x90,60,100})==V({0x90,60,100}),"header, timestamp, note on");
+ check(bleDecode(in,{0x80,0x81,0x90,64,100,67,100,0x82,0x92,48,90})==V({0x90,64,100,67,100,0x92,48,90}),"several messages, running status without a timestamp");
+ check(bleDecode(in,{0x80,0x83,62,100})==V({62,100}),"running status after a timestamp");
+ check(bleDecode(in,{0x80,0x80,0x80,60,0})==V({0x80,60,0}),"a note-off status straight after a timestamp of the same value");
+ check(bleDecode(in,{0x80,0x80,0xF0,0x7F,0x7F,0x81,0xF8,0x04,0x01})==V({0xF0,0x7F,0x7F,0xF8,0x04,0x01}),"sysex with a clock byte inside it");
+ check(bleDecode(in,{0x80,0x00,0x20,0x85,0xF7})==V({0x00,0x20,0xF7}),"sysex carried on in the next packet, ended after a timestamp");
+ check(bleDecode(in,{0x00,0x80,0x90,1,2}).empty()&&bleDecode(in,{0xC0,0x80,0x90,1,2}).empty()&&bleDecode(in,{0x80}).empty(),"not BLE MIDI: ignored");
+ int taken=0; for(int k=0;k<400;k++){uint8_t p[5]={0x80,0x80,0x90,(uint8_t)(k&127),100}; uint32_t w0=in.w; in.packet(p,5); if(in.w!=w0) taken++;}
+ std::vector<uint8_t> all; int b; while((b=in.read())>=0) all.push_back((uint8_t)b);
+ bool whole=all.size()==(size_t)taken*3; for(size_t i=0;whole&&i<all.size();i+=3) whole=all[i]==0x90&&all[i+1]==((i/3)&127)&&all[i+2]==100;
+ printf("  400 packets unread: took %d (%zu bytes)\n",taken,all.size());
+ check(taken>300&&taken<400&&whole,"  a full ring drops whole packets, never part of one");
+ printf("BLE MIDI through loop():\n");
+ blePacket({0x80,0x80,0x90,60,100}); check(pulsePlays(60),"note on plays");
+ blePacket({0x80,0x80,0xF0,0x7F,0x7F,0x81,0xF8,0x04,0x01}); blePacket({0x80,0x00,0x20,0x85,0xF7});
+ check(masterVolume==(0x20<<7),"master volume sysex split over two packets");
+ masterVolume=16383;
+ fakeMidi.push_back(0x92); fakeMidi.push_back(48); fakeMidi.push_back(100); fakeMs++; loop();
+ blePacket({0x80,0x80,0x90,64,100});
+ fakeMidi.push_back(50); fakeMidi.push_back(100); fakeMs++; loop();
+ check(ctl[V_TRI].gate&&ctl[V_TRI].note==50&&pulsePlays(64),"the jack's running status isn't changed by BLE (separate parsers)");
+ blePacket({0x80,0x80,0x90,67}); fakeBleLost=true; fakeMs++; loop();
+ blePacket({0x80,0x80,100});
+ bool anyGate=false; for(int v=0;v<NUM_VOICES;v++) anyGate|=ctl[v].gate;
+ check(!anyGate,"host disconnects: notes stop, and its half-sent message is forgotten");
+ printf(fails?"FAILED: %d\n":"all passed\n",fails);
+ return fails?1:0;
+}
+
 // peak of the output between two sample numbers, in 16-bit units
 static double peak16(size_t a,size_t b){int64_t m=0; for(size_t i=a;i<b&&i<outBuf.size();i++){int64_t v=llabs((int64_t)outBuf[i]); if(v>m)m=v;} return m/65536.0;}
 int main(int argc,char**argv){
@@ -172,6 +218,7 @@ int main(int argc,char**argv){
  if(argc>1&&!strcmp(argv[1],"usb")) return usbTest();
  if(argc>1&&!strcmp(argv[1],"resample")) return resampleTest();
  if(argc>1&&!strcmp(argv[1],"bt")) return btTest();
+ if(argc>1&&!strcmp(argv[1],"ble")) return bleTest();
  // events: (sample, bytes)
  struct E{int s; std::vector<uint8_t> b;};
  std::vector<E> ev={{0,{0x92,45,100}},{40000,{0x82,45,0}},{48000,{0x93,40,127}},{60000,{0x83,40,0}},{62000,{0x93,60,127}},{74000,{0x83,60,0}},{76000,{0x90,72,100}},{76000,{0x92,48,100}},{76000,{0x93,38,90}}};

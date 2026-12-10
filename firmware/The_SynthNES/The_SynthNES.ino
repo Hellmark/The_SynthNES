@@ -16,6 +16,8 @@
                record it in a DAW (mono, 24-bit, 48 kHz). MIDI works alongside the MIDI jack.
     Bluetooth: sound out to headphones or a speaker (delayed ~150-200 ms, as Bluetooth is). To pair,
                put them in pairing mode and press BOOTSEL; it reconnects by itself after that.
+               MIDI in over Bluetooth LE too: connect to "The_SynthNES" from a computer's or phone's
+               Bluetooth MIDI settings. Works alongside the jack and USB.
     Knobs:     GP26 = Duty (pulses), GP27 = Envelope decay (pulses + noise),
                GP28 = Vibrato rate (pulses + triangle). Only read when USE_KNOBS is 1.
 
@@ -33,7 +35,8 @@
 
   Board settings: Tools > Board > "Raspberry Pi Pico 2W", CPU speed 150 MHz,
                   Tools > USB Stack > "Adafruit TinyUSB" (needed for the USB sound input),
-                  Tools > IP/Bluetooth Stack > "IPv4 + Bluetooth" (for Bluetooth audio; BT_AUDIO 0 skips it).
+                  Tools > IP/Bluetooth Stack > "IPv4 + Bluetooth" (for Bluetooth audio and BLE MIDI;
+                  with BT_AUDIO 0 and BLE_MIDI 0 it isn't needed).
   Core 0 handles MIDI (and knobs); core 1 does nothing but render audio.
 */
 
@@ -43,6 +46,7 @@
 #include <math.h>
 #include "usb_audio.h"
 #include "bt_audio.h"
+#include "ble_midi.h"
 
 // ----------------------------------------------------------------- config
 #define DUO_MODE        1
@@ -484,7 +488,7 @@ static void pitchBend(uint8_t ch, uint8_t lsb, uint8_t msb) {
 }
 
 // ---- MIDI byte parser (running status, ignores realtime; of sysex only reads master volume),
-//      one per input so the jack and USB can't mix up each other's half-received messages
+//      one per input so the jack, USB and BLE can't mix up each other's half-received messages
 struct MidiParser {
   uint8_t status = 0, data[2] = {0, 0}, count = 0;
   uint8_t sx[6];                 // the first sysex bytes after F0
@@ -501,7 +505,7 @@ void MidiParser::sysexEnd() {
   }
   sxLen = -1;
 }
-MidiParser jackParser, usbParser;
+MidiParser jackParser, usbParser, bleParser;
 
 void MidiParser::byte(uint8_t b) {
   if (b >= 0xF8) return;                         // realtime: clock, start, stop...
@@ -614,6 +618,7 @@ void setup() {
     TinyUSBDevice.attach();
   }
   btAudioBegin();
+  bleMidiBegin();
 
 #if SPEED_TEST
   Serial.begin(115200);
@@ -625,6 +630,11 @@ void loop() {
   while (midiIn.available()) jackParser.byte((uint8_t)midiIn.read());
   int b;
   while ((b = usbMidi.read()) >= 0) usbParser.byte((uint8_t)b);
+  while ((b = bleMidiRead()) >= 0) bleParser.byte((uint8_t)b);
+  if (bleMidiLost()) {               // the BLE host went away: don't leave its notes playing
+    bleParser = MidiParser();
+    FOR_TARGET(T_ALL, voiceOff(i));
+  }
 #ifdef TINYUSB_NEED_POLLING_TASK
   TinyUSBDevice.task();
 #endif
