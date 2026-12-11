@@ -13,4 +13,5 @@ extern FakeSerial Serial1; typedef FakeSerial SerialPIO;
 inline int analogRead(int pin){ return pin==26?2600:pin==27?1500:300; }
 inline void analogReadResolution(int){}
 inline uint32_t millis(){return fakeMs;}
+inline void delay(uint32_t){}
 #define OUTPUT 1
