@@ -8,8 +8,6 @@ MIDI in over a 3.5 mm TRS jack, USB and BLE, three off-board knobs.
 - `hardware/kicad/` — KiCad 7 project (opens in 7/8/9): schematic, PCB, project symbol + footprint libs, BOM, schematic PDF.
 - `hardware/README.md` — milling, wire vias, assembly order, parts.
 - `hardware/gerbers/` — rev 3 Gerbers + one Excellon drill file, exported from the KiCad board; for milling or a board maker.
-- `hardware/generator/` — RETIRED. The hand-edited KiCad files are the source of truth now; running the generator would
-  overwrite them (and it still makes the old rev 2 fab layout). Kept for reference only.
 - `tools/host_sim/` — compiles the sketch (with `usb_audio.cpp` and `bt_audio.cpp`) on a PC with stubbed Arduino/I2S/serial/TinyUSB/A2DP,
   feeds scripted MIDI, writes `out.wav` (32-bit).
   Build: `g++ -O2 -std=c++20 -I. main.cpp ../../firmware/The_SynthNES/bt_audio.cpp -o sim` in that folder. `./sim volume` runs a CC7 and master
@@ -90,12 +88,8 @@ MIDI in over a 3.5 mm TRS jack, USB and BLE, three off-board knobs.
   purpose, as on HRT), silkscreen at the board edge, and footprints that differ from their library copies. Schematic
   parity flags every net as a name mismatch because the schematic's nets are `/MIDI_RX` etc. and the board's `MIDI_RX`
   (already so in rev 2); the connections themselves match.
-
-## Generator notes (retired: see above)
-- Needs KiCad 7 Python (`pcbnew`) and numpy. Run from `hardware/generator/`: `python3 make_pcb.py && python3 fill.py ../kicad/The_SynthNES.kicad_pcb && python3 make_sch.py`.
-- make_pcb.py has a small built-in grid router (0.25 mm grid, 2 layers, A*, vias), then GND pours on both layers + stitching vias.
-  Zone fill must run in a separate process (`fill.py`), since filling a freshly built board segfaults in KiCad 7.
-- Tracks: 0.3 mm signal, 0.5 mm power/GND, clearance 0.2 mm.
+- The KiCad files are the design, edited by hand. The Python generator that made rev 2 is out of the repository
+  (on disk, ignored by git, and in the history before 2026-12-12); never run it, as it would overwrite the board.
 
 ## Open items / next steps
 1. User confirms jack Tip side + any pegs → adjust footprint if needed.

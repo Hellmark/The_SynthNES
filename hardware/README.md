@@ -73,4 +73,3 @@ The firmware's defaults match: I2S DIN on GP20, BCK on GP21, LCK on GP22 (LCK mu
 | `kicad/` | The KiCad project: open `The_SynthNES.kicad_pro`. The board file is the design: after changing it, export the files again (File → Fabrication Outputs → Gerbers with F.Cu, B.Cu, the masks, the silkscreens and Edge.Cuts, then Drill Files) into `gerbers/`. |
 | `gerbers/` | Milling and fab files |
 | `kicad/synth_schematic.pdf`, `kicad/The_SynthNES_BOM.csv` | Schematic and parts list |
-| `generator/` | The Python that made the first version of the board. Retired: the board has been edited by hand since, and running it would overwrite those edits. |
