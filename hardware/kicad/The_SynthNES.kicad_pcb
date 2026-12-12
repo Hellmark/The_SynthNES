@@ -1399,9 +1399,9 @@
 		(descr "C, Disc series, Radial, pin pitch=2.50mm, , diameter*width=3.0*1.6mm^2, Capacitor, http://www.vishay.com/docs/45233/krseries.pdf")
 		(tags "C Disc series Radial pin pitch 2.50mm  diameter 3.0mm width 1.6mm Capacitor")
 		(property "Reference" "C1"
-			(at -2.7 -0.199999 270)
+			(at 5 0.1 270)
 			(layer "F.SilkS")
-			(uuid "e22a48d1-2b73-4eb7-8a22-09112366d884")
+			(uuid "4d1d466a-f327-4350-ae65-bf3ffb644bcb")
 			(effects
 				(font
 					(size 1 1)
@@ -1410,9 +1410,9 @@
 			)
 		)
 		(property "Value" "100nF"
-			(at 6.5 3 270)
+			(at 8.5 0.1 270)
 			(layer "F.Fab")
-			(uuid "084bdef9-0cae-4a61-aa9a-bd322285084a")
+			(uuid "4b4eaac0-56e2-46d1-b783-62d2dcb9f626")
 			(effects
 				(font
 					(size 1 1)
@@ -1424,7 +1424,7 @@
 			(at 0 0 270)
 			(layer "F.Fab")
 			(hide yes)
-			(uuid "7f186b1b-65f8-4915-bc6c-0227f84da463")
+			(uuid "d8068ecc-8069-4cee-982b-70cd16603b12")
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -1435,7 +1435,7 @@
 			(at 0 0 270)
 			(layer "F.Fab")
 			(hide yes)
-			(uuid "75cd4455-0ca2-4dbe-81f0-891bb555896f")
+			(uuid "37c4386c-72f6-4a96-9722-1ed67f014786")
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -1864,7 +1864,7 @@
 		(descr "Resistor, Axial_DIN0207 series, Axial, Vertical, pin pitch=2.54mm, 0.25W = 1/4W, length*diameter=6.3*2.5mm^2, http://cdn-reichelt.de/documents/datenblatt/B400/1_4W%23YAG.pdf")
 		(tags "Resistor Axial_DIN0207 series Axial Vertical pin pitch 2.54mm 0.25W = 1/4W length 6.3mm diameter 2.5mm")
 		(property "Reference" "R2"
-			(at -2.7 0.2 270)
+			(at 7.3 0.2 270)
 			(layer "F.SilkS")
 			(uuid "3229b023-9a52-44f1-b09e-97c9f610fc02")
 			(effects
@@ -1992,7 +1992,7 @@
 			(uuid "e59c34f2-e284-4892-a3d0-8cba173e52e9")
 		)
 		(fp_text user "${REFERENCE}"
-			(at -2.7 0.2 270)
+			(at 7.3 0.2 270)
 			(layer "F.Fab")
 			(uuid "185dc14e-717c-45f3-b1a5-cddbb6c7d940")
 			(effects
