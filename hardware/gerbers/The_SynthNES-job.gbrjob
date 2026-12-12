@@ -3,14 +3,14 @@
     "GenerationSoftware": {
       "Vendor": "KiCad",
       "Application": "Pcbnew",
-      "Version": "7.0.11+dfsg-1build4"
+      "Version": "10.0.8+dfsg-1"
     },
-    "CreationDate": "2026-12-02T21:37:35-06:00"
+    "CreationDate": "2026-12-11T23:33:11-06:00"
   },
   "GeneralSpecs": {
     "ProjectId": {
-      "Name": "synth",
-      "GUID": "73796e74-682e-46b6-9963-61645f706362",
+      "Name": "The_SynthNES",
+      "GUID": "5468655f-5379-46e7-9468-4e45532e6b69",
       "Revision": "rev?"
     },
     "Size": {
@@ -24,47 +24,47 @@
   "DesignRules": [
     {
       "Layers": "Outer",
-      "PadToPad": 0.2,
-      "PadToTrack": 0.2,
-      "TrackToTrack": 0.2,
-      "MinLineWidth": 0.3,
-      "TrackToRegion": 0.3,
-      "RegionToRegion": 0.3
+      "PadToPad": 0.4,
+      "PadToTrack": 0.4,
+      "TrackToTrack": 0.4,
+      "MinLineWidth": 0.6,
+      "TrackToRegion": 0.4,
+      "RegionToRegion": 0.4
     }
   ],
   "FilesAttributes": [
     {
-      "Path": "synth-F_Cu.gtl",
+      "Path": "The_SynthNES-F_Cu.gtl",
       "FileFunction": "Copper,L1,Top",
       "FilePolarity": "Positive"
     },
     {
-      "Path": "synth-B_Cu.gbl",
+      "Path": "The_SynthNES-B_Cu.gbl",
       "FileFunction": "Copper,L2,Bot",
       "FilePolarity": "Positive"
     },
     {
-      "Path": "synth-F_Silkscreen.gto",
+      "Path": "The_SynthNES-F_Silkscreen.gto",
       "FileFunction": "Legend,Top",
       "FilePolarity": "Positive"
     },
     {
-      "Path": "synth-B_Silkscreen.gbo",
+      "Path": "The_SynthNES-B_Silkscreen.gbo",
       "FileFunction": "Legend,Bot",
       "FilePolarity": "Positive"
     },
     {
-      "Path": "synth-F_Mask.gts",
+      "Path": "The_SynthNES-F_Mask.gts",
       "FileFunction": "SolderMask,Top",
       "FilePolarity": "Negative"
     },
     {
-      "Path": "synth-B_Mask.gbs",
+      "Path": "The_SynthNES-B_Mask.gbs",
       "FileFunction": "SolderMask,Bot",
       "FilePolarity": "Negative"
     },
     {
-      "Path": "synth-Edge_Cuts.gm1",
+      "Path": "The_SynthNES-Edge_Cuts.gm1",
       "FileFunction": "Profile",
       "FilePolarity": "Positive"
     }
@@ -80,24 +80,29 @@
     },
     {
       "Type": "SolderMask",
+      "Thickness": 0.01,
       "Name": "Top Solder Mask"
     },
     {
       "Type": "Copper",
+      "Thickness": 0.035,
       "Name": "F.Cu"
     },
     {
       "Type": "Dielectric",
+      "Thickness": 1.51,
       "Material": "FR4",
       "Name": "F.Cu/B.Cu",
       "Notes": "Type: dielectric layer 1 (from F.Cu to B.Cu)"
     },
     {
       "Type": "Copper",
+      "Thickness": 0.035,
       "Name": "B.Cu"
     },
     {
       "Type": "SolderMask",
+      "Thickness": 0.01,
       "Name": "Bottom Solder Mask"
     },
     {

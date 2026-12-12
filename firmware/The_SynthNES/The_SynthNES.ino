@@ -9,7 +9,7 @@
   console's output filters (HP 90 Hz, HP 440 Hz, LP 14 kHz).
 
   Hardware (matches the board design):
-    PCM5102A:  BCK -> GP20, LCK -> GP21, DIN -> GP22, SCK -> GND, VIN -> VSYS   (PCB rev 2)
+    PCM5102A:  DIN -> GP20, BCK -> GP21, LCK -> GP22, SCK -> GND, VIN -> VSYS   (PCB rev 3)
     MIDI in:   H11L1 output -> GP19 (PIO UART receive), 1k pull-up to 3V3
     Pins were chosen to keep every trace away from the Pico 2 W antenna (BLE MIDI ready).
     USB:       USB MIDI device and USB sound input ("The_SynthNES"): play it from a computer and
@@ -57,8 +57,8 @@
 #define SPEED_TEST      0       // 1 = play all voices and report how busy core 1 is over USB serial
 #endif
 #define SAMPLE_RATE     48000
-#define PIN_BCK         20      // LCK is automatically BCK + 1 = GP21
-#define PIN_DIN         22
+#define PIN_BCK         21      // LCK is automatically BCK + 1 = GP22
+#define PIN_DIN         20
 #define PIN_MIDI_RX     19      // not a hardware-UART RX pin, so a PIO UART receives MIDI
 #define PIN_KNOB_DUTY   26
 #define PIN_KNOB_DECAY  27

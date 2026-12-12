@@ -6,9 +6,10 @@ MIDI in over a 3.5 mm TRS jack, USB and BLE, three off-board knobs.
 ## Layout of this repo
 - `firmware/The_SynthNES/The_SynthNES.ino` — Arduino sketch (earlephilhower Arduino-Pico core, board "Raspberry Pi Pico 2W", 150 MHz).
 - `hardware/kicad/` — KiCad 7 project (opens in 7/8/9): schematic, PCB, project symbol + footprint libs, BOM, schematic PDF.
-- `hardware/gerbers/` — fab outputs for rev 2 (JLCPCB/PCBWay ready).
-- `hardware/generator/` — Python that GENERATES the schematic and PCB. `design.py` is the single source of truth
-  (parts, nets, placement). Edit it, then regenerate; don't hand-edit the generated files unless you stop using the generator.
+- `hardware/README.md` — milling, wire vias, assembly order, parts.
+- `hardware/gerbers/` — rev 3 Gerbers + one Excellon drill file, exported from the KiCad board; for milling or a board maker.
+- `hardware/generator/` — RETIRED. The hand-edited KiCad files are the source of truth now; running the generator would
+  overwrite them (and it still makes the old rev 2 fab layout). Kept for reference only.
 - `tools/host_sim/` — compiles the sketch (with `usb_audio.cpp` and `bt_audio.cpp`) on a PC with stubbed Arduino/I2S/serial/TinyUSB/A2DP,
   feeds scripted MIDI, writes `out.wav` (32-bit).
   Build: `g++ -O2 -std=c++20 -I. main.cpp ../../firmware/The_SynthNES/bt_audio.cpp -o sim` in that folder. `./sim volume` runs a CC7 and master
@@ -54,14 +55,24 @@ MIDI in over a 3.5 mm TRS jack, USB and BLE, three off-board knobs.
 - `USE_KNOBS` (default 0): CC only, J3 can stay empty. `SPEED_TEST` (default 0): plays all four voices and prints core 1 load
   over USB serial once per second. Both can be set with `--build-property compiler.cpp.extra_flags=-DSPEED_TEST=1`.
 - Knobs (via J3, only when `USE_KNOBS` is 1): GP26 duty, GP27 decay, GP28 vibrato rate. Smoothed; a knob only overrides MIDI CC once moved ("last moved wins").
-- Rev 2 pins: I2S BCK GP20, LCK GP21 (must be BCK+1), DIN GP22. MIDI RX GP19 via `SerialPIO` (receive-only),
-  because GP19 isn't a hardware UART RX pin. These pins were chosen to keep all traces out of the antenna zone.
+- Rev 3 pins: I2S DIN GP20, BCK GP21, LCK GP22 (LCK must be BCK+1). MIDI RX GP19 via `SerialPIO` (receive-only),
+  because GP19 isn't a hardware UART RX pin. These pins keep all traces out of the antenna zone, and this I2S order
+  (rev 2 had BCK GP20, LCK GP21, DIN GP22) lets the three lines reach the DAC header on one layer without crossing.
 - Compiles for the Pico 2 W with Arduino-Pico 6.4.0 (2026-12-02), but has not run on real hardware yet.
   Build: `arduino-cli compile --fqbn rp2040:rp2040:rpipico2w:freq=150,usbstack=tinyusb,ipbtstack=ipv4btcble firmware/The_SynthNES`.
 
-## Hardware (rev 2, 50 x 70 mm, 2 layer, all through-hole)
+## Hardware (rev 3, 50 x 70 mm, 2 layer, all through-hole)
+- Laid out for milling on the user's 50 x 70 mm double-sided blanks, holes unplated (see `hardware/README.md`):
+  every signal on B.Cu, every pad soldered on the bottom only, F.Cu = GND plane below the Pico plus one 3V3 jumper trace.
+  Rules: 0.6 mm tracks, 0.4 mm clearance, 0.6 mm to the edge, pads >= 2 mm, vias 2 mm / 0.8 mm drill (each one is a
+  wire soldered on both sides). Five vias: three for the 3V3 jumper (Pico 3V3 over the I2S lines to C1, R2, U2), two
+  tying the top plane to bottom GND.
+- On unplated holes KiCad's DRC can't see a missing top-side joint: when changing copper, check that every pad's net
+  connects on B.Cu alone (no signal trace may end on a pad on F.Cu), and that each GND pad reaches a bottom pour that
+  has a GND wire via or a Pico GND pin. C1 sits 0.6 mm right of its rev 2 spot so MIDI_RX passes between R2 and C1
+  instead of walling C1's GND pad off.
 - Pico in 2x20 female headers along the top, USB at the RIGHT board edge. Antenna end inboard at x≈18.5 mm.
-- Antenna clear zone: x 0–28.8, y 0–26 mm (KEEPOUT in design.py) — no pour, tracks or vias. Pico GND pins 18 and 23
+- Antenna clear zone: x 0–28.8, y 0–26 mm (keepout zone on both layers) — no pour, tracks or vias. Pico GND pins 18 and 23
   are inside it and deliberately left unconnected (the module joins all GND pins).
 - GY-PCM5102 (31.9 x 16.9 mm) stacked on a 1x6 socket along the bottom edge, header at left (x 38.9), its own audio
   jack exits the bottom long edge at the right end. Header order top→bottom: SCK BCK DIN LCK GND VIN.
@@ -75,11 +86,12 @@ MIDI in over a 3.5 mm TRS jack, USB and BLE, three off-board knobs.
   and also check for locating pegs on the underside.
 - J3 1x5 header: DUTY, DECAY, VIB, 3V3, GND → three 10k linear panel pots.
 - Three M3 NPTH holes (H1 is in the antenna zone: nylon screw).
-- Verification so far: KiCad DRC = 0 errors / 0 unconnected (remaining items are silkscreen warnings and "library not in
-  global table" warnings from the generating machine). Schematic netlist == PCB nets (checked by script).
-  KiCad 7 CLI has no ERC; run ERC in the KiCad GUI.
+- Verification (rev 3, KiCad 10 CLI): DRC 0 unconnected, no clearance errors; what remains is isolated copper (kept on
+  purpose, as on HRT), silkscreen at the board edge, and footprints that differ from their library copies. Schematic
+  parity flags every net as a name mismatch because the schematic's nets are `/MIDI_RX` etc. and the board's `MIDI_RX`
+  (already so in rev 2); the connections themselves match.
 
-## Generator notes
+## Generator notes (retired: see above)
 - Needs KiCad 7 Python (`pcbnew`) and numpy. Run from `hardware/generator/`: `python3 make_pcb.py && python3 fill.py ../kicad/The_SynthNES.kicad_pcb && python3 make_sch.py`.
 - make_pcb.py has a small built-in grid router (0.25 mm grid, 2 layers, A*, vias), then GND pours on both layers + stitching vias.
   Zone fill must run in a separate process (`fill.py`), since filling a freshly built board segfaults in KiCad 7.
