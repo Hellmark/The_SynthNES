@@ -3,6 +3,14 @@
 A hardware synth module that emulates the NES 2A03 sound chip. Raspberry Pi Pico 2 W + GY-PCM5102 I2S DAC board,
 MIDI in over a 3.5 mm TRS jack, USB and BLE, three off-board knobs.
 
+The user's own board turned out to be a USB-C clone of the ORIGINAL Pico (RP2040, no radio), not a Pico 2 W. The
+firmware builds for it with `BT_AUDIO=0 BLE_MIDI=0` (fqbn `rp2040:rp2040:rpipico`), but its speed there is unmeasured:
+`renderSample()` adds floats ~19 times per sample, which is soft float on the RP2040.
+
+The ESP32-S3 version is its own project, ~/Code/Progestertone (ESP-IDF). Its `firmware/main/nes_synth.cpp` is this
+sketch's sound engine copied unchanged: fix sound bugs in both, and run its `tools/engine_check/check.sh` (renders this
+repo's `tools/host_sim` sequences through both engines and checks the samples are identical) after changing the engine.
+
 ## Layout of this repo
 - `firmware/The_SynthNES/The_SynthNES.ino` — Arduino sketch (earlephilhower Arduino-Pico core, board "Raspberry Pi Pico 2W", 150 MHz).
 - `hardware/kicad/` — KiCad 7 project (opens in 7/8/9): schematic, PCB, project symbol + footprint libs, BOM, schematic PDF.

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-12
+
+The ESP32-S3 version of the synth is a separate project, Progestertone. It uses the same sound engine, copied unchanged, and a check there plays the same MIDI through both copies to make sure they still sound identical. The firmware here also builds for the original Raspberry Pi Pico (RP2040) with Bluetooth turned off, though whether it keeps up with the audio on that chip is still to be measured.
+
 ## 2026-12-11
 
 The board is now laid out for milling on double-sided copper-clad with unplated holes, so it can be made at home as well as by a board maker. Every trace runs on the bottom and every part is soldered on the bottom only, so nothing has to be soldered under a socket or the jack. The top is a ground plane, and it carries one short 3V3 trace that crosses over the DAC lines on its way from the Pico to the MIDI input's parts. That trace and the ground plane connect to the bottom through five wire vias, each a bit of wire soldered on both sides; the new `hardware/README.md` says where they are, along with the milling settings, the assembly order and the parts list. Traces are 0.6 mm with 0.4 mm gaps and the pads are at least 2 mm, which suits a mill. The Gerbers and the drill file were exported again from the KiCad board, which is now the design. The Python generator that first made the board is out of the repository, since running it would undo the hand edits; it is still in the history.
