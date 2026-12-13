@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-12
+
+The ESP32-S3 version of the synth is a separate project, Progestertone. It uses the same sound engine, copied unchanged, and a check there plays the same MIDI through both copies to make sure they still sound identical. The firmware here also builds for the original Raspberry Pi Pico (RP2040) with Bluetooth turned off, though whether it keeps up with the audio on that chip is still to be measured.
+
+## 2026-12-11
+
+The board is now laid out for milling on double-sided copper-clad with unplated holes, so it can be made at home as well as by a board maker. Every trace runs on the bottom and every part is soldered on the bottom only, so nothing has to be soldered under a socket or the jack. The top is a ground plane, and it carries one short 3V3 trace that crosses over the DAC lines on its way from the Pico to the MIDI input's parts. That trace and the ground plane connect to the bottom through five wire vias, each a bit of wire soldered on both sides; the new `hardware/README.md` says where they are, along with the milling settings, the assembly order and the parts list. Traces are 0.6 mm with 0.4 mm gaps and the pads are at least 2 mm, which suits a mill. The Gerbers and the drill file were exported again from the KiCad board, which is now the design. The Python generator that first made the board is out of the repository, since running it would undo the hand edits; it is still in the history.
+
+The DAC's three lines moved between the Pico's pins so that they reach the DAC board without crossing: DIN is now on GP20, BCK on GP21 and LCK on GP22. The firmware and the schematic match, so a board from the old rev 2 files needs the old pin settings. C1 moved 0.6 mm to the right to let the MIDI line pass beside it.
+
 ## 2026-12-09
 
 The synth now has volume controls. CC 7 sets the volume of each of its MIDI channels, so the pulses, triangle, and noise can be balanced against each other, and the triangle can be turned down even though the NES itself could not. The volume scales each voice before the NES mixer, so the voices still blend the way they do on the console. A master volume, set with the standard MIDI master volume message (Universal SysEx), turns everything down together. Both start at full, so the synth sounds as loud as before until they are changed.

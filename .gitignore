@@ -5,3 +5,6 @@ fp-info-cache
 _autosave-*
 out.wav
 tools/host_sim/sim
+__pycache__/
+hardware/kicad/.history/
+hardware/generator/
